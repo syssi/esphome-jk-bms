@@ -11,12 +11,16 @@ namespace esphome::jk_bms_ble {
 
 ESPHOME_LOG_TAG(TAG, "jk_bms_ble.number");
 
+// JK04 ADC reference voltage: voltage_calibration shows the battery voltage and writes the Vref that makes the BMS
+// measure it
+static const uint8_t JK04_REGISTER_ADC_VREF = 0x44;
+
 void JkNumber::dump_config() { LOG_NUMBER("", "JkBmsBle Number", this); }
 
 void JkNumber::control(float value) {
   if (this->parent_->get_protocol_version() == PROTOCOL_VERSION_JK04 && this->jk04_holding_register_) {
     float jk04_value = value;
-    if (this->jk04_battery_voltage_calibration_) {
+    if (this->jk04_holding_register_ == JK04_REGISTER_ADC_VREF) {
       auto vref = this->parent_->jk04_vref_for_battery_voltage(value);
       if (!vref.has_value())
         return;

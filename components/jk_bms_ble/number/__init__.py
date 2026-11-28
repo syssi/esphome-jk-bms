@@ -788,8 +788,6 @@ async def to_code(config):
             cg.add(var.set_length(length))
             cg.add(var.set_jk04_length(jk04_length))
             cg.add(var.set_verify(verify))
-            if key == CONF_VOLTAGE_CALIBRATION:
-                cg.add(var.set_jk04_battery_voltage_calibration(True))
 
 
 FINAL_VALIDATE_SCHEMA = validate_protocol_support("number", NUMBERS)

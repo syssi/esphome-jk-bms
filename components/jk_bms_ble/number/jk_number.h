@@ -24,10 +24,6 @@ class JkNumber : public number::Number, public Component {
   void set_factor(float factor) { this->factor_ = factor; };
   void set_length(uint8_t length) { this->length_ = length; };
   void set_verify(uint8_t verify) { this->verify_ = verify; }
-  // JK04 only: the value is the battery voltage, written as the ADC Vref that makes the BMS measure it
-  void set_jk04_battery_voltage_calibration(bool jk04_battery_voltage_calibration) {
-    this->jk04_battery_voltage_calibration_ = jk04_battery_voltage_calibration;
-  }
   void dump_config() override;
 
  protected:
@@ -41,7 +37,6 @@ class JkNumber : public number::Number, public Component {
   uint8_t length_;
   float factor_{1000.0f};
   uint8_t verify_{VERIFY_NONE};
-  bool jk04_battery_voltage_calibration_{false};
 };
 
 }  // namespace esphome::jk_bms_ble
