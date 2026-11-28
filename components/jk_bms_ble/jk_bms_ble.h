@@ -486,6 +486,11 @@ class JkBmsBle :
   // (ACKNOWLEDGEMENT_STATUS_OK, ACKNOWLEDGEMENT_STATUS_REJECTED or another value)
   static optional<uint8_t> find_acknowledgement(const uint8_t *data, uint16_t length);
   static uint32_t encode_jk04_payload(float value, uint8_t len, float factor);
+  // JK04 calibrates the battery voltage through the ADC reference voltage: the ADC Vref that makes the BMS measure
+  // `voltage` instead of `measured_voltage` at the current `vref`, if the BMS accepts it
+  static optional<float> calculate_jk04_vref(float voltage, float vref, float measured_voltage);
+  // calculate_jk04_vref() with the Vref of the last settings frame and the voltage of the last cell info frame
+  optional<float> jk04_vref_for_battery_voltage(float voltage);
   // Converts between a unix timestamp and the BMS clock format (seconds since 2020-01-01 00:00:00 UTC+8)
   static uint32_t encode_time(time_t utc);
   static time_t decode_time(uint32_t value);
@@ -672,6 +677,8 @@ class JkBmsBle :
 #endif
 
   bool has_clock_{false};
+  float jk04_adc_vref_{NAN};
+  float jk04_battery_voltage_{NAN};
   std::vector<uint8_t> frame_buffer_;
   bool status_notification_received_ = false;
   uint8_t no_response_count_{0};

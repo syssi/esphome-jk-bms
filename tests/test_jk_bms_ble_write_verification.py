@@ -50,6 +50,14 @@ def _expected(member: str) -> str:
     return str(VERIFY_NONE)
 
 
+# Entities published from another frame than the one holding a value they are computed from. JK04 shows the battery
+# voltage of the cell info frame as voltage_calibration, but converts a write with the ADC Vref of the settings frame,
+# which has to be read back.
+VERIFIED_BY_A_HIDDEN_VALUE = {
+    number.CONF_VOLTAGE_CALIBRATION: VERIFY_SETTINGS,
+}
+
+
 WRITE_TABLES = [
     *((key, f"{key}_switch_", entry[-1]) for key, entry in switch.SWITCHES.items()),
     *((key, f"{key}_number_", entry[-1]) for key, entry in number.NUMBERS.items()),
@@ -62,7 +70,9 @@ WRITE_TABLES = [
     ("key", "member", "verify"), WRITE_TABLES, ids=[t[0] for t in WRITE_TABLES]
 )
 def test_entity_is_verified_with_the_frame_that_contains_its_value(key, member, verify):
-    assert str(verify) == _expected(member), (
+    expected = VERIFIED_BY_A_HIDDEN_VALUE.get(key)
+    expected = str(expected) if expected is not None else _expected(member)
+    assert str(verify) == expected, (
         f"{key} is published by {sorted(_decoders_publishing(member)) or 'no decoder'}"
     )
 

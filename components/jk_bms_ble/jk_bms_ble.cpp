@@ -4,6 +4,7 @@
 #include "esphome/core/time.h"
 #include <algorithm>
 #include <cinttypes>
+#include <cmath>
 
 // Fallback for ESPHome < 2026.10.0
 #ifndef ESPHOME_LOG_TAG
@@ -31,6 +32,10 @@ static const uint8_t FRAME_VERSION_JK02_24S = 0x02;
 static const uint8_t FRAME_VERSION_JK02_32S = 0x03;
 
 static const int16_t TEMPERATURE_SENSOR_NOT_CONNECTED = -2000;
+
+// Range of the JK04 ADC reference voltage, which calibrates the battery voltage
+static const float JK04_ADC_VREF_MIN = 2.8f;
+static const float JK04_ADC_VREF_MAX = 3.2f;
 
 static const uint16_t JK_BMS_SERVICE_UUID = 0xFFE0;
 static const uint16_t JK_BMS_CHARACTERISTIC_UUID = 0xFFE1;
@@ -928,6 +933,29 @@ uint32_t JkBmsBle::encode_time(time_t utc) {
 
 time_t JkBmsBle::decode_time(uint32_t value) { return (time_t) ((int64_t) value + JK_TIME_EPOCH); }
 
+optional<float> JkBmsBle::calculate_jk04_vref(float voltage, float vref, float measured_voltage) {
+  if (!std::isfinite(vref) || !std::isfinite(measured_voltage) || measured_voltage <= 0.0f)
+    return {};
+  const float new_vref = voltage * vref / measured_voltage;
+  if (new_vref < JK04_ADC_VREF_MIN || new_vref > JK04_ADC_VREF_MAX)
+    return {};
+  return new_vref;
+}
+
+optional<float> JkBmsBle::jk04_vref_for_battery_voltage(float voltage) {
+  auto vref = calculate_jk04_vref(voltage, this->jk04_adc_vref_, this->jk04_battery_voltage_);
+  if (vref.has_value())
+    return vref;
+  if (!std::isfinite(this->jk04_adc_vref_) || !std::isfinite(this->jk04_battery_voltage_)) {
+    ESP_LOGW(TAG, "Voltage calibration needs a settings and a cell info frame first");
+  } else {
+    ESP_LOGW(TAG, "Voltage calibration to %.2f V out of range (%.2f...%.2f V)", voltage,
+             JK04_ADC_VREF_MIN * this->jk04_battery_voltage_ / this->jk04_adc_vref_,
+             JK04_ADC_VREF_MAX * this->jk04_battery_voltage_ / this->jk04_adc_vref_);
+  }
+  return {};
+}
+
 uint32_t JkBmsBle::encode_jk04_payload(float value, uint8_t len, float factor) {
   if (len == 4) {
     uint32_t bits;
@@ -1509,6 +1537,9 @@ void JkBmsBle::decode_jk04_cell_info_(const std::vector<uint8_t> &data) {
   ESP_LOGD(TAG, "Battery voltage: %.3f V", battery_voltage);
   // The sum of the cell voltages is more accurate, see total_voltage above
   // this->publish_state_(this->total_voltage_sensor_, (float) battery_voltage);
+  // The BMS calibrates this measurement, so the voltage_calibration number shows it
+  this->jk04_battery_voltage_ = (float) battery_voltage;
+  this->publish_state_(this->voltage_calibration_number_, this->jk04_battery_voltage_);
 
   // 238   3   0x00 0x00 0x00
   // 241   45  0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
@@ -1892,8 +1923,10 @@ void JkBmsBle::decode_jk04_settings_(const std::vector<uint8_t> &data) {
   // 66    4   0x00 0x00 0x00 0x00
   // 70    4   0x00 0x00 0x00 0x00
   // 74    4   0xA3 0xFD 0x40 0x40    Voltage calibration (ADC Vref, reg 0x44)
-  ESP_LOGV(TAG, "  Voltage calibration (ADC Vref): %f", (float) ieee_float_(jk_get_32bit(74)));
-  this->publish_state_(this->voltage_calibration_number_, (float) ieee_float_(jk_get_32bit(74)));
+  // The voltage_calibration number shows the battery voltage of the cell info frame, see
+  // jk04_vref_for_battery_voltage()
+  this->jk04_adc_vref_ = ieee_float_(jk_get_32bit(74));
+  ESP_LOGV(TAG, "  Voltage calibration (ADC Vref): %f", this->jk04_adc_vref_);
 
   // 78    4   0x00 0x00 0x00 0x00
   // 82    4   0x00 0x00 0x00 0x00
@@ -2273,6 +2306,7 @@ void JkBmsBle::reset_online_status_tracker_() {
 }
 
 void JkBmsBle::publish_device_unavailable_() {
+  this->jk04_battery_voltage_ = NAN;  // don't calibrate against a stale measurement
   this->publish_state_(this->online_status_binary_sensor_, false);
   this->publish_state_(this->errors_text_sensor_, "Offline");
   this->publish_state_(this->errors_bitmask_hex_text_sensor_, "Offline");

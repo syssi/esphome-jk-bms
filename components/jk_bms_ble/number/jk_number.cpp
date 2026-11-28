@@ -15,7 +15,14 @@ void JkNumber::dump_config() { LOG_NUMBER("", "JkBmsBle Number", this); }
 
 void JkNumber::control(float value) {
   if (this->parent_->get_protocol_version() == PROTOCOL_VERSION_JK04 && this->jk04_holding_register_) {
-    uint32_t payload = JkBmsBle::encode_jk04_payload(value, this->jk04_length_, this->factor_);
+    float jk04_value = value;
+    if (this->jk04_battery_voltage_calibration_) {
+      auto vref = this->parent_->jk04_vref_for_battery_voltage(value);
+      if (!vref.has_value())
+        return;
+      jk04_value = *vref;
+    }
+    uint32_t payload = JkBmsBle::encode_jk04_payload(jk04_value, this->jk04_length_, this->factor_);
     if (this->parent_->write_register(this->jk04_holding_register_, payload, this->jk04_length_, this->verify_)) {
       this->publish_state(value);
     }

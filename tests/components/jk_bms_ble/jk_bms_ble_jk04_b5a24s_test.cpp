@@ -43,13 +43,32 @@ TEST(JkBmsJk04B5A24SSettingsTest, MaxBalanceCurrent) {
   EXPECT_NEAR(max_cur.state, 4.5f, 0.001f);
 }
 
-TEST(JkBmsJk04B5A24SSettingsTest, VoltageCalibration) {
+TEST(JkBmsJk04B5A24SSettingsTest, VoltageCalibrationShowsTheBatteryVoltage) {
   TestableJkBmsBle bms;
   bms.set_protocol_version(PROTOCOL_VERSION_JK04);
   TestNumber vcal;
   bms.set_voltage_calibration_number(&vcal);
+  bms.decode_jk04_settings_(SETTINGS_JK04_B5A24S);  // ADC Vref 3.033129 V, not published
+  EXPECT_FALSE(vcal.has_state());
+  bms.decode_jk04_cell_info_(CELL_INFO_JK04_B5A24S);  // battery voltage 53.136 V
+  EXPECT_NEAR(vcal.state, 53.136f, 0.001f);
+}
+
+TEST(JkBmsJk04B5A24SSettingsTest, VoltageCalibrationVref) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK04);
+  EXPECT_FALSE(bms.jk04_vref_for_battery_voltage(53.5f).has_value());  // no frames yet
+
   bms.decode_jk04_settings_(SETTINGS_JK04_B5A24S);
-  EXPECT_NEAR(vcal.state, 3.033f, 0.001f);
+  EXPECT_FALSE(bms.jk04_vref_for_battery_voltage(53.5f).has_value());  // no cell info frame yet
+
+  bms.decode_jk04_cell_info_(CELL_INFO_JK04_B5A24S);
+  auto vref = bms.jk04_vref_for_battery_voltage(53.5f);
+  ASSERT_TRUE(vref.has_value());
+  EXPECT_NEAR(*vref, 53.5f * 3.033129f / 53.136154f, 0.00001f);
+
+  bms.publish_device_unavailable_();  // the measurement is stale now
+  EXPECT_FALSE(bms.jk04_vref_for_battery_voltage(53.5f).has_value());
 }
 
 TEST(JkBmsJk04B5A24SSettingsTest, BalancingStartVoltage) {
@@ -273,8 +292,21 @@ TEST(JkBmsJk04B5A24SWriteFrameTest, BalancerOff) {
 }
 
 // ── Voltage calibration (ADC Vref) write frames ──────────────────────────────
-// App displays pack voltage (52.xx V); actual value sent is ADC Vref (~3.03 V).
-// HA entity uses the raw Vref, matching what decode_jk04_settings_ publishes.
+// The number shows the battery voltage (52.xx V); the value sent is the ADC Vref (~3.03 V).
+
+TEST(JkBmsJk04B5A24SVoltageCalibrationTest, VrefScalesWithTheVoltage) {
+  // The captured writes below: 52.91 V -> 3.031334 V, 52.90 V -> 3.030761 V, 52.89 V -> 3.030188 V
+  EXPECT_NEAR(*JkBmsBle::calculate_jk04_vref(52.90f, 3.031334f, 52.91f), 3.030761f, 0.000002f);
+  EXPECT_NEAR(*JkBmsBle::calculate_jk04_vref(52.89f, 3.031334f, 52.91f), 3.030188f, 0.000002f);
+}
+
+TEST(JkBmsJk04B5A24SVoltageCalibrationTest, VrefOutOfRangeOrUnknown) {
+  EXPECT_FALSE(JkBmsBle::calculate_jk04_vref(60.0f, 3.033129f, 53.136154f).has_value());  // 3.42 V > 3.2 V
+  EXPECT_FALSE(JkBmsBle::calculate_jk04_vref(45.0f, 3.033129f, 53.136154f).has_value());  // 2.57 V < 2.8 V
+  EXPECT_FALSE(JkBmsBle::calculate_jk04_vref(53.5f, NAN, 53.136154f).has_value());
+  EXPECT_FALSE(JkBmsBle::calculate_jk04_vref(53.5f, 3.033129f, NAN).has_value());
+  EXPECT_FALSE(JkBmsBle::calculate_jk04_vref(53.5f, 3.033129f, 0.0f).has_value());
+}
 
 TEST(JkBmsJk04B5A24SWriteFrameTest, VoltageCalibration3p031334V) {
   // display 52.91 V → Vref 3.031334 V
