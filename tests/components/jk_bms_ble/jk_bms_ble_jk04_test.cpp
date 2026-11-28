@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <cstring>
 #include "common.h"
 #include "frames_jk04.h"
 
@@ -73,6 +74,26 @@ TEST(JkBmsJk04CellInfoTest, TotalVoltage) {
   bms.set_total_voltage_sensor(&total);
   bms.decode_jk04_cell_info_(CELL_INFO_JK04);
   EXPECT_NEAR(total.state, 53.691f, 0.001f);
+}
+
+TEST(JkBmsJk04CellInfoTest, BatteryVoltageIsADouble) {
+  TestableJkBmsBle bms;
+  uint64_t raw = 0;
+  for (int i = 7; i >= 0; i--)
+    raw = (raw << 8) | CELL_INFO_JK04[230 + i];
+  EXPECT_NEAR(bms.ieee_double_(raw), 53.6926, 0.0001);
+}
+
+TEST(JkBmsJk04CellInfoTest, TotalVoltageIgnoresBatteryVoltageField) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK04);
+  sensor::Sensor total;
+  bms.set_total_voltage_sensor(&total);
+  std::vector<uint8_t> frame = CELL_INFO_JK04;
+  const double battery_voltage = 50.0;
+  memcpy(&frame[230], &battery_voltage, sizeof(battery_voltage));
+  bms.decode_jk04_cell_info_(frame);
+  EXPECT_NEAR(total.state, 53.691f, 0.001f);  // sum of the cell voltages
 }
 
 TEST(JkBmsJk04CellInfoTest, TotalRuntime) {
