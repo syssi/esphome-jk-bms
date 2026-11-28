@@ -1506,15 +1506,13 @@ void JkBmsBle::decode_jk04_cell_info_(const std::vector<uint8_t> &data) {
   this->publish_state_(this->wire_resistance_warning_bitmask_hex_text_sensor_,
                        format_bitmask_hex<4>(wire_hex, data.data() + 210));
 
-  // 214   4   0xFF 0xFF 0x00 0x00    Unknown214
-  ESP_LOGD(TAG, "Unknown214: 0x%02X 0x%02X 0x%02X 0x%02X (0xFF 0xFF: 24 cells?)", data[214], data[215], data[216],
-           data[217]);
+  // 214   4   0xFF 0xFF 0x00 0x00    Enabled cells bitmask
+  ESP_LOGD(TAG, "Enabled cells bitmask: 0x%02X 0x%02X 0x%02X 0x%02X", data[214], data[215], data[216], data[217]);
 
-  // 218   1   0x01                   Unknown218
-  ESP_LOGD(TAG, "Unknown218: 0x%02X", data[218]);
-
-  // 219   1   0x00                   Unknown219
-  ESP_LOGD(TAG, "Unknown219: 0x%02X", data[219]);
+  // 218   1   0x01                   Cell discharged while discharge balancing (0-based, highest cell)
+  // 219   1   0x00                   Cell charged while charge balancing (0-based, lowest cell)
+  // Only the index of the active balancing direction is current
+  ESP_LOGD(TAG, "Balancer cells: discharging %d, charging %d", data[218] + 1, data[219] + 1);
 
   // 220   1   0x00                  Blink cells (0x00: Off, 0x01: Charging balancer, 0x02: Discharging balancer)
   bool balancing = (data[220] != 0x00);
@@ -1522,8 +1520,9 @@ void JkBmsBle::decode_jk04_cell_info_(const std::vector<uint8_t> &data) {
   this->publish_state_(this->balancer_status_bitmask_sensor_, (float) data[220]);
   this->publish_state_(this->balancer_status_text_sensor_, balancer_status_to_string(data[220]));
 
-  // 221   1   0x01                  Unknown221
-  ESP_LOGD(TAG, "Unknown221: 0x%02X", data[221]);
+  // 221   1   0x01                  MOSFET status (bit 0: charging, bit 1: discharging)
+  ESP_LOGD(TAG, "Charging MOSFET: %s, discharging MOSFET: %s", ONOFF(check_bit_(data[221], 0x01)),
+           ONOFF(check_bit_(data[221], 0x02)));
 
   // 222   4   0x00 0x00 0x00 0x00    Balancing current
   this->publish_state_(this->balancing_current_sensor_, (float) ieee_float_(jk_get_32bit(222)));
