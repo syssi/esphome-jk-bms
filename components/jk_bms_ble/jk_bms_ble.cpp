@@ -1208,7 +1208,7 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   //                                                                     0x02: Discharging balancer
   this->publish_state_(this->balancer_status_bitmask_sensor_, (data[140 + offset]));
   this->publish_state_(this->balancing_binary_sensor_, (data[140 + offset] != 0x00));
-  this->publish_state_(this->balancer_status_text_sensor_, (data[140 + offset] != 0x00) ? "Balancing" : "Idle");
+  this->publish_state_(this->balancer_status_text_sensor_, balancer_status_to_string(data[140 + offset]));
   ESP_LOGD(TAG, "Balancing indicator (legacy): %s", YESNO(data[140 + offset] != 0x00));
 
   // 141   1   0x54                   State of charge in   1.0           %
@@ -1492,7 +1492,7 @@ void JkBmsBle::decode_jk04_cell_info_(const std::vector<uint8_t> &data) {
   bool balancing = (data[220] != 0x00);
   this->publish_state_(this->balancing_binary_sensor_, balancing);
   this->publish_state_(this->balancer_status_bitmask_sensor_, (float) data[220]);
-  this->publish_state_(this->balancer_status_text_sensor_, balancing ? "Balancing" : "Idle");
+  this->publish_state_(this->balancer_status_text_sensor_, balancer_status_to_string(data[220]));
 
   // 221   1   0x01                  Unknown221
   ESP_LOGD(TAG, "Unknown221: 0x%02X", data[221]);
@@ -2448,6 +2448,19 @@ std::string JkBmsBle::battery_type_id_to_string_(const uint8_t code) {
       return "LTO";
     default:
       return unknown_to_string(code);
+  }
+}
+
+const char *JkBmsBle::balancer_status_to_string(const uint8_t status) {
+  switch (status) {
+    case 0x00:
+      return "Idle";
+    case 0x01:
+      return "Charge balancing";
+    case 0x02:
+      return "Discharge balancing";
+    default:
+      return "Balancing";
   }
 }
 

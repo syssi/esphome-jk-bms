@@ -104,6 +104,15 @@ TEST(JkBmsJk04B5A24SCellInfoTest, BalancingCurrent) {
   EXPECT_NEAR(bal_cur.state, -2.6f, 0.05f);
 }
 
+TEST(JkBmsJk04B5A24SCellInfoTest, BalancerStatusDischargeBalancing) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK04);
+  text_sensor::TextSensor balancer_status;
+  bms.set_balancer_status_text_sensor(&balancer_status);
+  bms.decode_jk04_cell_info_(CELL_INFO_JK04_B5A24S);  // byte 220: 0x02
+  EXPECT_EQ(balancer_status.state, "Discharge balancing");
+}
+
 TEST(JkBmsJk04B5A24SCellInfoTest, Balancing) {
   TestableJkBmsBle bms;
   bms.set_protocol_version(PROTOCOL_VERSION_JK04);
