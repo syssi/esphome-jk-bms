@@ -296,8 +296,12 @@ TEST(JkBmsJk04B5A24SWriteFrameTest, BalancerOff) {
 
 TEST(JkBmsJk04B5A24SVoltageCalibrationTest, VrefScalesWithTheVoltage) {
   // The captured writes below: 52.91 V -> 3.031334 V, 52.90 V -> 3.030761 V, 52.89 V -> 3.030188 V
-  EXPECT_NEAR(*JkBmsBle::calculate_jk04_vref(52.90f, 3.031334f, 52.91f), 3.030761f, 0.000002f);
-  EXPECT_NEAR(*JkBmsBle::calculate_jk04_vref(52.89f, 3.031334f, 52.91f), 3.030188f, 0.000002f);
+  auto vref_52_90 = JkBmsBle::calculate_jk04_vref(52.90f, 3.031334f, 52.91f);
+  ASSERT_TRUE(vref_52_90.has_value());
+  EXPECT_NEAR(*vref_52_90, 3.030761f, 0.000002f);
+  auto vref_52_89 = JkBmsBle::calculate_jk04_vref(52.89f, 3.031334f, 52.91f);
+  ASSERT_TRUE(vref_52_89.has_value());
+  EXPECT_NEAR(*vref_52_89, 3.030188f, 0.000002f);
 }
 
 TEST(JkBmsJk04B5A24SVoltageCalibrationTest, VrefOutOfRangeOrUnknown) {
