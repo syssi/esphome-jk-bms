@@ -1899,10 +1899,12 @@ void JkBmsBle::decode_jk04_settings_(const std::vector<uint8_t> &data) {
   // 82    4   0x00 0x00 0x00 0x00
   // 86    4   0x00 0x00 0x00 0x00
   // 90    4   0x00 0x00 0x00 0x00
-  // 94    4   0x00 0x00 0x00 0x00
-  // 98    4   0x00 0x00 0x88 0x40    Start balance voltage
-  ESP_LOGV(TAG, "  Start balance voltage: %f V", (float) ieee_float_(jk_get_32bit(98)));
-  this->publish_state_(this->balancing_start_voltage_number_, (float) ieee_float_(jk_get_32bit(98)));
+  // 94    4   0x00 0x00 0x00 0x00    Start balance voltage (written via register 0x58 = byte 94 - 6)
+  ESP_LOGV(TAG, "  Start balance voltage: %f V", (float) ieee_float_(jk_get_32bit(94)));
+  this->publish_state_(this->balancing_start_voltage_number_, (float) ieee_float_(jk_get_32bit(94)));
+
+  // 98    4   0x00 0x00 0x88 0x40
+  ESP_LOGD(TAG, "  Unknown98: %f", (float) ieee_float_(jk_get_32bit(98)));
 
   // 102   4   0x9A 0x99 0x59 0x40
   ESP_LOGD(TAG, "  Unknown102: %f", (float) ieee_float_(jk_get_32bit(102)));
