@@ -25,7 +25,6 @@ from components.jk_bms_ble import (  # noqa: E402
     text,
     text_sensor,
     validate_protocol_support,
-    validate_protocol_versions,
 )
 
 HUB_ID = "bms0"
@@ -201,7 +200,7 @@ def test_other_hubs_are_ignored():
 
 
 def test_entry_without_register_fails_on_import():
-    with pytest.raises(ValueError, match="has no register"):
+    with pytest.raises(ValueError, match="isn't supported by any protocol version"):
         validate_protocol_support("switch", {"a": [0x00, 0x00, 0x00, 0]})
 
 
@@ -308,7 +307,16 @@ def test_binary_sensors():
 
 
 def test_read_only_entity_without_protocol_version_fails_on_import():
-    with pytest.raises(ValueError, match="needs protocol versions"):
-        validate_protocol_versions("sensor", {"a": ()})
-    with pytest.raises(ValueError, match="needs protocol versions"):
-        validate_protocol_versions("sensor", {"a": ("JK02",)})
+    with pytest.raises(ValueError, match="sensor 'a' isn't supported by any"):
+        validate_protocol_support("sensor", {"a": [False, False, False]})
+
+
+def test_read_only_tables_follow_their_columns():
+    assert (
+        sensor.FINAL_VALIDATE_SCHEMA.supported["cell_voltage_24"] == PROTOCOL_VERSIONS
+    )
+    assert sensor.FINAL_VALIDATE_SCHEMA.supported["cell_voltage_25"] == ("JK02_32S",)
+    assert text_sensor.FINAL_VALIDATE_SCHEMA.supported[text_sensor.CONF_ERRORS] == (
+        "JK02_24S",
+        "JK02_32S",
+    )

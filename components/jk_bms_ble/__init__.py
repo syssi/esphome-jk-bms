@@ -149,16 +149,13 @@ def check_write_table(table, fields):
             )
 
 
-# Every write table starts with one register per protocol version, in this order. 0x00: the protocol version doesn't
-# support the entity.
+# Every entity table starts with one column per protocol version, in this order: a register in the write tables (0x00:
+# the protocol version doesn't support the entity), True/False in the tables of the read-only platforms.
 PROTOCOL_VERSIONS = ("JK04", "JK02_24S", "JK02_32S")
-# Read-only entities state their protocol versions directly
-PROTOCOL_VERSIONS_JK02 = ("JK02_24S", "JK02_32S")
-PROTOCOL_VERSIONS_JK02_32S = ("JK02_32S",)
 
 
 def supported_protocol_versions(entry):
-    """The protocol versions of a write table entry: those with a register."""
+    """The protocol versions of a table entry: those with a register or True."""
     return tuple(
         version
         for version, register in zip(PROTOCOL_VERSIONS, entry[:3], strict=True)
@@ -178,24 +175,15 @@ def common_register(key, entry):
 
 
 def validate_protocol_support(platform, table):
-    """A final validation rejecting the entities of a write table the protocol version of their hub doesn't
-    support, see supported_protocol_versions()."""
+    """A final validation rejecting the entities of a table the protocol version of their hub doesn't support, see
+    supported_protocol_versions()."""
     supported = {
         key: supported_protocol_versions(entry) for key, entry in table.items()
     }
     for key, versions in supported.items():
         if not versions:
-            raise ValueError(f"jk_bms_ble: {platform} '{key}' has no register")
-    return validate_protocol_versions(platform, supported)
-
-
-def validate_protocol_versions(platform, supported):
-    """A final validation rejecting the entities the protocol version of their hub doesn't support. supported maps
-    each entity to the protocol versions whose frames provide it."""
-    for key, versions in supported.items():
-        if not versions or not set(versions) <= set(PROTOCOL_VERSIONS):
             raise ValueError(
-                f"jk_bms_ble: {platform} '{key}' needs protocol versions out of {PROTOCOL_VERSIONS}, got {versions}"
+                f"jk_bms_ble: {platform} '{key}' isn't supported by any protocol version"
             )
 
     def validator(config):
