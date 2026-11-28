@@ -96,6 +96,29 @@ TEST(JkBmsJk04CellInfoTest, TotalVoltageIgnoresBatteryVoltageField) {
   EXPECT_NEAR(total.state, 53.691f, 0.001f);  // sum of the cell voltages
 }
 
+TEST(JkBmsJk04CellInfoTest, NoWireResistanceWarnings) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK04);
+  text_sensor::TextSensor wire_warnings;
+  bms.set_wire_resistance_warning_bitmask_hex_text_sensor(&wire_warnings);
+  bms.decode_jk04_cell_info_(CELL_INFO_JK04);
+  EXPECT_EQ(wire_warnings.state, "0x00000000");
+}
+
+TEST(JkBmsJk04CellInfoTest, WireResistanceWarnings) {
+  // Cells 1 and 32 at bytes 210-213
+  std::vector<uint8_t> data = CELL_INFO_JK04;
+  data[210] = 0x01;
+  data[213] = 0x80;
+
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK04);
+  text_sensor::TextSensor wire_warnings;
+  bms.set_wire_resistance_warning_bitmask_hex_text_sensor(&wire_warnings);
+  bms.decode_jk04_cell_info_(data);
+  EXPECT_EQ(wire_warnings.state, "0x80000001");
+}
+
 TEST(JkBmsJk04CellInfoTest, TotalRuntime) {
   TestableJkBmsBle bms;
   bms.set_protocol_version(PROTOCOL_VERSION_JK04);
