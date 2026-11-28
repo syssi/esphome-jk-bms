@@ -3,7 +3,14 @@ from esphome.components import binary_sensor
 import esphome.config_validation as cv
 from esphome.const import DEVICE_CLASS_CONNECTIVITY, ENTITY_CATEGORY_DIAGNOSTIC
 
-from . import CONF_JK_BMS_BLE_ID, JK_BMS_BLE_COMPONENT_SCHEMA
+from . import (
+    CONF_JK_BMS_BLE_ID,
+    JK_BMS_BLE_COMPONENT_SCHEMA,
+    PROTOCOL_VERSIONS,
+    PROTOCOL_VERSIONS_JK02,
+    PROTOCOL_VERSIONS_JK02_32S,
+    validate_protocol_versions,
+)
 from .const import CONF_BALANCING, CONF_CHARGING, CONF_DISCHARGING, CONF_HEATING
 
 DEPENDENCIES = ["jk_bms_ble"]
@@ -42,6 +49,22 @@ CONFIG_SCHEMA = JK_BMS_BLE_COMPONENT_SCHEMA.extend(
         cv.Optional(key): binary_sensor.binary_sensor_schema(**kwargs)
         for key, kwargs in BINARY_SENSOR_DEFS.items()
     }
+)
+
+# The protocol versions whose frames provide each binary sensor
+BINARY_SENSOR_PROTOCOL_VERSIONS = {
+    CONF_CHARGING: PROTOCOL_VERSIONS_JK02,
+    CONF_DISCHARGING: PROTOCOL_VERSIONS_JK02,
+    CONF_BALANCING: PROTOCOL_VERSIONS,
+    CONF_HEATING: PROTOCOL_VERSIONS_JK02,
+    CONF_PRECHARGING: PROTOCOL_VERSIONS_JK02,
+    CONF_DRY_CONTACT_1: PROTOCOL_VERSIONS_JK02_32S,
+    CONF_DRY_CONTACT_2: PROTOCOL_VERSIONS_JK02_32S,
+    CONF_ONLINE_STATUS: PROTOCOL_VERSIONS,
+}
+
+FINAL_VALIDATE_SCHEMA = validate_protocol_versions(
+    "binary_sensor", BINARY_SENSOR_PROTOCOL_VERSIONS
 )
 
 
