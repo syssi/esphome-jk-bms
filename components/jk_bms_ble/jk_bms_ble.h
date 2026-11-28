@@ -712,7 +712,7 @@ class JkBmsBle :
   void track_online_status_();
   std::string error_bits_to_string_(uint32_t bitmask, const LookupTable &errors, uint8_t bits);
   std::string charge_status_id_to_string_(uint8_t status);
-  static const char *balancer_status_to_string_(uint8_t status);
+  static const char *balancer_status_to_string(uint8_t status);
   std::string battery_type_id_to_string_(uint8_t code);
 
   std::string format_total_runtime_(const uint32_t value) {
