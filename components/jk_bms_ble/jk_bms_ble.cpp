@@ -1473,9 +1473,10 @@ void JkBmsBle::decode_jk04_cell_info_(const std::vector<uint8_t> &data) {
   // 206   4   0x00 0xBE 0x90 0x3B    Delta Cell Voltage                 V
   // this->publish_state_(this->delta_cell_voltage_sensor_, (float) ieee_float_(jk_get_32bit(206)));
 
-  // 210   4   0x00 0x00 0x00 0x00    Unknown210
-  ESP_LOGD(TAG, "Unknown210: 0x%02X 0x%02X 0x%02X 0x%02X (always 0x00 0x00 0x00 0x00)", data[210], data[211], data[212],
-           data[213]);
+  // 210   4   0x00 0x00 0x00 0x00    Wire resistance warning bitmask (each bit indicates a warning per cell / wire)
+  char wire_hex[bitmask_hex_size(4)];
+  this->publish_state_(this->wire_resistance_warning_bitmask_hex_text_sensor_,
+                       format_bitmask_hex<4>(wire_hex, data.data() + 210));
 
   // 214   4   0xFF 0xFF 0x00 0x00    Unknown214
   ESP_LOGD(TAG, "Unknown214: 0x%02X 0x%02X 0x%02X 0x%02X (0xFF 0xFF: 24 cells?)", data[214], data[215], data[216],

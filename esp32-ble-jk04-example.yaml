@@ -227,6 +227,8 @@ switch:
 
 text_sensor:
   - platform: jk_bms_ble
+    wire_resistance_warning_bitmask_hex:
+      name: "wire resistance warning bitmask hex"
     balancer_status:
       name: "balancer status"
     total_runtime_formatted:

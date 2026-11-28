@@ -67,7 +67,7 @@ TEXT_SENSORS = {
     CONF_SERIAL_NUMBER: [True, True, True],
     CONF_DEVICE_TIME: [False, False, True],
     CONF_SUPPORTED_COMMANDS_BITMASK_HEX: [False, False, True],
-    CONF_WIRE_RESISTANCE_WARNING_BITMASK_HEX: [False, False, True],
+    CONF_WIRE_RESISTANCE_WARNING_BITMASK_HEX: [True, False, True],
 }
 
 _RENAMED_TEXT_SENSORS = {
@@ -133,7 +133,7 @@ CONFIG_SCHEMA = cv.All(
                 icon=ICON_SUPPORTED_COMMANDS,
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             ),
-            # JK02_32S only: bit N is set if the balance wire of cell N + 1 has a warning
+            # JK04 and JK02_32S only: bit N is set if the balance wire of cell N + 1 has a warning
             cv.Optional(
                 CONF_WIRE_RESISTANCE_WARNING_BITMASK_HEX
             ): text_sensor.text_sensor_schema(icon=ICON_WIRE_RESISTANCE_WARNING),
