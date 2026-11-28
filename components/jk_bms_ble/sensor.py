@@ -26,7 +26,12 @@ from esphome.const import (
     UNIT_WATT,
 )
 
-from . import CONF_JK_BMS_BLE_ID, JK_BMS_BLE_COMPONENT_SCHEMA, deprecated_renames
+from . import (
+    CONF_JK_BMS_BLE_ID,
+    JK_BMS_BLE_COMPONENT_SCHEMA,
+    deprecated_renames,
+    validate_protocol_support,
+)
 
 CODEOWNERS = ["@syssi", "@txubelaxu"]
 
@@ -431,6 +436,64 @@ CONFIG_SCHEMA = cv.All(
         }
     ),
 )
+
+# Whether the frames of each protocol version provide the sensor.
+SENSORS = {
+    # JK04, JK02_24S, JK02_32S
+    # JK04 and JK02_24S frames carry 24 cells, JK02_32S frames 32
+    **{
+        key: [i < 24, i < 24, True]
+        for keys in (CELL_VOLTAGES, CELL_RESISTANCES)
+        for i, key in enumerate(keys)
+    },
+    CONF_TEMPERATURE_SENSOR_1: [False, True, True],
+    CONF_TEMPERATURE_SENSOR_2: [False, True, True],
+    CONF_TEMPERATURE_SENSOR_3: [False, False, True],
+    CONF_TEMPERATURE_SENSOR_4: [False, False, True],
+    CONF_TEMPERATURE_SENSOR_5: [False, False, True],
+    CONF_BALANCER_STATUS_BITMASK: [True, True, True],
+    CONF_MIN_CELL_VOLTAGE: [True, True, True],
+    CONF_MAX_CELL_VOLTAGE: [True, True, True],
+    CONF_MIN_VOLTAGE_CELL: [True, True, True],
+    CONF_MAX_VOLTAGE_CELL: [True, True, True],
+    CONF_DELTA_CELL_VOLTAGE: [True, True, True],
+    CONF_AVERAGE_CELL_VOLTAGE: [True, True, True],
+    CONF_TOTAL_VOLTAGE: [True, True, True],
+    CONF_CURRENT: [False, True, True],
+    CONF_POWER: [False, True, True],
+    CONF_CHARGING_POWER: [False, True, True],
+    CONF_DISCHARGING_POWER: [False, True, True],
+    CONF_MOSFET_TEMPERATURE: [False, True, True],
+    CONF_STATE_OF_CHARGE: [False, True, True],
+    CONF_STATE_OF_HEALTH: [False, True, True],
+    CONF_CAPACITY_REMAINING: [False, True, True],
+    CONF_FULL_CHARGE_CAPACITY: [False, True, True],
+    CONF_CHARGING_CYCLES: [False, True, True],
+    CONF_TOTAL_CHARGING_CYCLE_CAPACITY: [False, True, True],
+    CONF_TOTAL_RUNTIME: [True, True, True],
+    CONF_POWER_ON_COUNT: [True, True, True],
+    CONF_DEVICE_ADDRESS: [False, False, True],
+    CONF_BALANCING_CURRENT: [True, True, True],
+    CONF_EMERGENCY_TIME_COUNTDOWN: [False, False, True],
+    CONF_SMART_SLEEP_COUNTDOWN: [False, True, True],
+    CONF_DISCHARGE_OVERCURRENT_PROTECTION_RECOVERY_COUNTDOWN: [False, False, True],
+    CONF_DISCHARGE_SHORT_CIRCUIT_PROTECTION_RECOVERY_COUNTDOWN: [False, False, True],
+    CONF_CHARGE_OVERCURRENT_PROTECTION_RECOVERY_COUNTDOWN: [False, False, True],
+    CONF_CHARGE_SHORT_CIRCUIT_PROTECTION_RECOVERY_COUNTDOWN: [False, False, True],
+    CONF_CELL_UNDERVOLTAGE_PROTECTION_RECOVERY_COUNTDOWN: [False, False, True],
+    CONF_CELL_OVERVOLTAGE_PROTECTION_RECOVERY_COUNTDOWN: [False, False, True],
+    CONF_HEATING_CURRENT: [False, True, True],
+    CONF_CHARGE_STATUS_ID: [False, False, True],
+    CONF_CHARGE_STATUS_TIME_ELAPSED: [False, False, True],
+    CONF_DETAIL_LOG_ENTRY_COUNT: [False, False, True],
+    CONF_BATTERY_TYPE_ID: [False, False, True],
+    CONF_UART1_PROTOCOLS_ENABLED_BITMASK: [False, False, True],
+    CONF_UART2_PROTOCOLS_ENABLED_BITMASK: [False, False, True],
+    CONF_UART3_PROTOCOLS_ENABLED_BITMASK: [False, False, True],
+    CONF_CAN_PROTOCOLS_ENABLED_BITMASK: [False, False, True],
+}
+
+FINAL_VALIDATE_SCHEMA = validate_protocol_support("sensor", SENSORS)
 
 
 async def to_code(config):

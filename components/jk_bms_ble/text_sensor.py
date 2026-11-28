@@ -3,7 +3,12 @@ from esphome.components import text_sensor
 import esphome.config_validation as cv
 from esphome.const import ENTITY_CATEGORY_DIAGNOSTIC, ICON_EMPTY, ICON_TIMELAPSE
 
-from . import CONF_JK_BMS_BLE_ID, JK_BMS_BLE_COMPONENT_SCHEMA, deprecated_renames
+from . import (
+    CONF_JK_BMS_BLE_ID,
+    JK_BMS_BLE_COMPONENT_SCHEMA,
+    deprecated_renames,
+    validate_protocol_support,
+)
 
 try:
     from esphome.components.const import CONF_SERIAL_NUMBER
@@ -45,23 +50,25 @@ ICON_DEVICE_TIME = "mdi:clock-outline"
 ICON_SUPPORTED_COMMANDS = "mdi:format-list-checks"
 ICON_WIRE_RESISTANCE_WARNING = "mdi:cable-data"
 
-TEXT_SENSORS = [
-    CONF_ERRORS,
-    CONF_ERRORS_BITMASK_HEX,
-    CONF_BALANCER_STATUS,
-    CONF_TOTAL_RUNTIME_FORMATTED,
-    CONF_CHARGE_STATUS,
-    CONF_SOFTWARE_VERSION,
-    CONF_HARDWARE_VERSION,
-    CONF_BATTERY_TYPE,
-    CONF_DEVICE_MODEL,
-    CONF_DEVICE_NAME,
-    CONF_MANUFACTURING_DATE,
-    CONF_SERIAL_NUMBER,
-    CONF_DEVICE_TIME,
-    CONF_SUPPORTED_COMMANDS_BITMASK_HEX,
-    CONF_WIRE_RESISTANCE_WARNING_BITMASK_HEX,
-]
+# Whether the frames of each protocol version provide the text sensor.
+TEXT_SENSORS = {
+    # JK04, JK02_24S, JK02_32S
+    CONF_ERRORS: [False, True, True],
+    CONF_ERRORS_BITMASK_HEX: [False, True, True],
+    CONF_BALANCER_STATUS: [True, True, True],
+    CONF_TOTAL_RUNTIME_FORMATTED: [True, True, True],
+    CONF_CHARGE_STATUS: [False, False, True],
+    CONF_SOFTWARE_VERSION: [True, True, True],
+    CONF_HARDWARE_VERSION: [True, True, True],
+    CONF_BATTERY_TYPE: [False, False, True],
+    CONF_DEVICE_MODEL: [True, True, True],
+    CONF_DEVICE_NAME: [True, True, True],
+    CONF_MANUFACTURING_DATE: [True, True, True],
+    CONF_SERIAL_NUMBER: [True, True, True],
+    CONF_DEVICE_TIME: [False, False, True],
+    CONF_SUPPORTED_COMMANDS_BITMASK_HEX: [False, False, True],
+    CONF_WIRE_RESISTANCE_WARNING_BITMASK_HEX: [False, False, True],
+}
 
 _RENAMED_TEXT_SENSORS = {
     "operation_status": "balancer_status",
@@ -133,6 +140,8 @@ CONFIG_SCHEMA = cv.All(
         }
     ),
 )
+
+FINAL_VALIDATE_SCHEMA = validate_protocol_support("text_sensor", TEXT_SENSORS)
 
 
 async def to_code(config):

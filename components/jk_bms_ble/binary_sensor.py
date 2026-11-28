@@ -3,7 +3,7 @@ from esphome.components import binary_sensor
 import esphome.config_validation as cv
 from esphome.const import DEVICE_CLASS_CONNECTIVITY, ENTITY_CATEGORY_DIAGNOSTIC
 
-from . import CONF_JK_BMS_BLE_ID, JK_BMS_BLE_COMPONENT_SCHEMA
+from . import CONF_JK_BMS_BLE_ID, JK_BMS_BLE_COMPONENT_SCHEMA, validate_protocol_support
 from .const import CONF_BALANCING, CONF_CHARGING, CONF_DISCHARGING, CONF_HEATING
 
 DEPENDENCIES = ["jk_bms_ble"]
@@ -43,6 +43,21 @@ CONFIG_SCHEMA = JK_BMS_BLE_COMPONENT_SCHEMA.extend(
         for key, kwargs in BINARY_SENSOR_DEFS.items()
     }
 )
+
+# Whether the frames of each protocol version provide the binary sensor.
+BINARY_SENSORS = {
+    # JK04, JK02_24S, JK02_32S
+    CONF_CHARGING: [False, True, True],
+    CONF_DISCHARGING: [False, True, True],
+    CONF_BALANCING: [True, True, True],
+    CONF_HEATING: [False, True, True],
+    CONF_PRECHARGING: [False, True, True],
+    CONF_DRY_CONTACT_1: [False, False, True],
+    CONF_DRY_CONTACT_2: [False, False, True],
+    CONF_ONLINE_STATUS: [True, True, True],
+}
+
+FINAL_VALIDATE_SCHEMA = validate_protocol_support("binary_sensor", BINARY_SENSORS)
 
 
 async def to_code(config):

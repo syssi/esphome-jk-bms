@@ -14,13 +14,16 @@ from components.jk_bms_ble import (  # noqa: E402
     CONF_JK_BMS_BLE_ID,
     CONF_PROTOCOL_VERSION,
     PROTOCOL_VERSIONS,
+    binary_sensor,
     button,
     common_register,
     number,
     select,
+    sensor,
     supported_protocol_versions,
     switch,
     text,
+    text_sensor,
     validate_protocol_support,
 )
 
@@ -37,11 +40,18 @@ def _final_validate(validator, protocol_version, config, hub_id=HUB_ID):
         fv.full_config.reset(token)
 
 
+# Keys that only exist to explain their removal
+REMOVED_KEYS = {"errors_bitmask"}
+
+
 def _schema_keys(schema):
+    # Unwrap cv.All(deprecated_renames(...), schema)
+    if not isinstance(schema, cv.Schema):
+        schema = next(v for v in schema.validators if isinstance(v, cv.Schema))
     return {
         str(key)
         for key in schema.schema
-        if str(key) not in (CONF_ID, CONF_JK_BMS_BLE_ID)
+        if str(key) not in (CONF_ID, CONF_JK_BMS_BLE_ID, *REMOVED_KEYS)
     }
 
 
@@ -52,6 +62,17 @@ PLATFORMS = [
     ("select", select.CONFIG_SCHEMA, select.FINAL_VALIDATE_SCHEMA.supported),
     ("text", text.CONFIG_SCHEMA, text.FINAL_VALIDATE_SCHEMA.supported),
     ("button", button.CONFIG_SCHEMA, button.BUTTON_PROTOCOL_SUPPORT.supported),
+    ("sensor", sensor.CONFIG_SCHEMA, sensor.FINAL_VALIDATE_SCHEMA.supported),
+    (
+        "text_sensor",
+        text_sensor.CONFIG_SCHEMA,
+        text_sensor.FINAL_VALIDATE_SCHEMA.supported,
+    ),
+    (
+        "binary_sensor",
+        binary_sensor.CONFIG_SCHEMA,
+        binary_sensor.FINAL_VALIDATE_SCHEMA.supported,
+    ),
 ]
 
 
@@ -179,11 +200,123 @@ def test_other_hubs_are_ignored():
 
 
 def test_entry_without_register_fails_on_import():
-    with pytest.raises(ValueError, match="has no register"):
+    with pytest.raises(ValueError, match="isn't supported by any protocol version"):
         validate_protocol_support("switch", {"a": [0x00, 0x00, 0x00, 0]})
 
 
 def test_preset_select_follows_its_option_registers():
     assert select.FINAL_VALIDATE_SCHEMA.supported[select.CONF_LOAD_CONFIG_PRESET] == (
+        "JK02_32S",
+    )
+
+
+@pytest.mark.parametrize("protocol_version", ["JK04", "JK02_24S"])
+def test_jk02_32s_text_sensors_are_rejected(protocol_version):
+    with pytest.raises(
+        cv.Invalid,
+        match="text_sensor 'supported_commands_bitmask_hex'.*supported: JK02_32S",
+    ):
+        _final_validate(
+            text_sensor.FINAL_VALIDATE_SCHEMA,
+            protocol_version,
+            {text_sensor.CONF_SUPPORTED_COMMANDS_BITMASK_HEX: {}},
+        )
+
+
+def test_device_info_text_sensors_work_with_every_protocol_version():
+    for protocol_version in PROTOCOL_VERSIONS:
+        _final_validate(
+            text_sensor.FINAL_VALIDATE_SCHEMA,
+            protocol_version,
+            {
+                text_sensor.CONF_DEVICE_MODEL: {},
+                text_sensor.CONF_SOFTWARE_VERSION: {},
+                text_sensor.CONF_SERIAL_NUMBER: {},
+            },
+        )
+
+
+def test_errors_are_rejected_on_jk04():
+    with pytest.raises(cv.Invalid, match="text_sensor 'errors'"):
+        _final_validate(
+            text_sensor.FINAL_VALIDATE_SCHEMA, "JK04", {text_sensor.CONF_ERRORS: {}}
+        )
+    _final_validate(
+        text_sensor.FINAL_VALIDATE_SCHEMA, "JK02_24S", {text_sensor.CONF_ERRORS: {}}
+    )
+
+
+@pytest.mark.parametrize("protocol_version", ["JK04", "JK02_24S"])
+def test_cells_beyond_24_are_jk02_32s_only(protocol_version):
+    _final_validate(
+        sensor.FINAL_VALIDATE_SCHEMA,
+        protocol_version,
+        {"cell_voltage_24": {}, "cell_resistance_24": {}},
+    )
+    for key in ("cell_voltage_25", "cell_resistance_32"):
+        with pytest.raises(cv.Invalid, match=f"sensor '{key}'"):
+            _final_validate(sensor.FINAL_VALIDATE_SCHEMA, protocol_version, {key: {}})
+    _final_validate(
+        sensor.FINAL_VALIDATE_SCHEMA,
+        "JK02_32S",
+        {"cell_voltage_32": {}, "cell_resistance_32": {}},
+    )
+
+
+def test_jk04_cell_info_sensors():
+    _final_validate(
+        sensor.FINAL_VALIDATE_SCHEMA,
+        "JK04",
+        {sensor.CONF_TOTAL_VOLTAGE: {}, sensor.CONF_BALANCING_CURRENT: {}},
+    )
+    for key in (
+        sensor.CONF_CURRENT,
+        sensor.CONF_STATE_OF_CHARGE,
+        "temperature_sensor_1",
+    ):
+        with pytest.raises(cv.Invalid, match=f"sensor '{key}'.*JK02_24S, JK02_32S"):
+            _final_validate(sensor.FINAL_VALIDATE_SCHEMA, "JK04", {key: {}})
+
+
+@pytest.mark.parametrize(
+    "key", ["temperature_sensor_3", "device_address", "charge_status_id"]
+)
+def test_jk02_32s_sensors_are_rejected_on_jk02_24s(key):
+    with pytest.raises(cv.Invalid, match=f"sensor '{key}'.*supported: JK02_32S"):
+        _final_validate(sensor.FINAL_VALIDATE_SCHEMA, "JK02_24S", {key: {}})
+
+
+def test_binary_sensors():
+    _final_validate(
+        binary_sensor.FINAL_VALIDATE_SCHEMA,
+        "JK04",
+        {binary_sensor.CONF_BALANCING: {}, binary_sensor.CONF_ONLINE_STATUS: {}},
+    )
+    with pytest.raises(cv.Invalid, match="binary_sensor 'charging'"):
+        _final_validate(
+            binary_sensor.FINAL_VALIDATE_SCHEMA,
+            "JK04",
+            {binary_sensor.CONF_CHARGING: {}},
+        )
+    with pytest.raises(cv.Invalid, match="binary_sensor 'dry_contact_1'"):
+        _final_validate(
+            binary_sensor.FINAL_VALIDATE_SCHEMA,
+            "JK02_24S",
+            {binary_sensor.CONF_DRY_CONTACT_1: {}},
+        )
+
+
+def test_read_only_entity_without_protocol_version_fails_on_import():
+    with pytest.raises(ValueError, match="sensor 'a' isn't supported by any"):
+        validate_protocol_support("sensor", {"a": [False, False, False]})
+
+
+def test_read_only_tables_follow_their_columns():
+    assert (
+        sensor.FINAL_VALIDATE_SCHEMA.supported["cell_voltage_24"] == PROTOCOL_VERSIONS
+    )
+    assert sensor.FINAL_VALIDATE_SCHEMA.supported["cell_voltage_25"] == ("JK02_32S",)
+    assert text_sensor.FINAL_VALIDATE_SCHEMA.supported[text_sensor.CONF_ERRORS] == (
+        "JK02_24S",
         "JK02_32S",
     )
