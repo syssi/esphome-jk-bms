@@ -1896,9 +1896,8 @@ void JkBmsBle::decode_jk04_settings_(const std::vector<uint8_t> &data) {
   // 0     4   0x55 0xAA 0xEB 0x90    Header
   // 4     1   0x01                   Frame type
   // 5     1   0x50                   Frame counter
-  // 6     4   0x00 0x00 0x80 0x3F
-  ESP_LOGD(TAG, "  Unknown6: 0x%02X 0x%02X 0x%02X 0x%02X (%f)", data[6], data[7], data[8], data[9],
-           (float) ieee_float_(jk_get_32bit(6)));
+  // 6     4   0x00 0x00 0x80 0x3F    Cell recognition voltage [0.5...2.0] V
+  ESP_LOGD(TAG, "  Cell recognition voltage: %.3f V", ieee_float_(jk_get_32bit(6)));
 
   // 10    4   0x00 0x00 0x00 0x00
   // 14    4   0x00 0x00 0x00 0x00
