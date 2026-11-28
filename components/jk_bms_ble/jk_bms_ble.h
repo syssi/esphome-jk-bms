@@ -741,6 +741,13 @@ class JkBmsBle :
     return ret;
   }
 
+  double ieee_double_(uint64_t f) {
+    static_assert(sizeof(double) == sizeof f, "`double` has a weird size.");
+    double ret;
+    std::memcpy(&ret, &f, sizeof(double));
+    return ret;
+  }
+
   bool check_bit_(uint8_t mask, uint8_t flag) { return (mask & flag) == flag; }
 };
 
