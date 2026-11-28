@@ -58,7 +58,21 @@ TEST(JkBmsJk04B5A24SSettingsTest, BalancingStartVoltage) {
   TestNumber start_v;
   bms.set_balancing_start_voltage_number(&start_v);
   bms.decode_jk04_settings_(SETTINGS_JK04_B5A24S);
-  EXPECT_NEAR(start_v.state, 4.25f, 0.001f);
+  // Byte 94, the target of register 0x58; this device reports 0.0 V there (byte 98 holds 4.25 V)
+  EXPECT_NEAR(start_v.state, 0.0f, 0.001f);
+}
+
+TEST(JkBmsJk04B5A24SSettingsTest, BalancingStartVoltageFollowsWriteRegister) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK04);
+  TestNumber start_v;
+  bms.set_balancing_start_voltage_number(&start_v);
+  // Settings frame as it reads back after writing 3.45 V to register 0x58: the value lands at byte 0x58 + 6
+  std::vector<uint8_t> frame = SETTINGS_JK04_B5A24S;
+  const float written = 3.45f;
+  memcpy(&frame[0x58 + 6], &written, sizeof(written));
+  bms.decode_jk04_settings_(frame);
+  EXPECT_NEAR(start_v.state, 3.45f, 0.001f);
 }
 
 TEST(JkBmsJk04B5A24SSettingsTest, BalancerSwitch) {
