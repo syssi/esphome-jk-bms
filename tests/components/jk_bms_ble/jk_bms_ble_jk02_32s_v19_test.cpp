@@ -458,6 +458,22 @@ TEST(JkBmsV19SettingsTest, DischargePrechargeTimeAbove255Seconds) {
   EXPECT_EQ(precharge_time.state, 300.0f);
 }
 
+TEST(JkBmsV19CellInfoTest, BalancerStatus) {
+  const std::pair<uint8_t, const char *> cases[] = {
+      {0x00, "Idle"}, {0x01, "Charge balancing"}, {0x02, "Discharge balancing"}, {0x03, "Balancing"}};
+  for (const auto &[action, expected] : cases) {
+    std::vector<uint8_t> data = CELL_INFO_JK02_32S_V19;
+    data[172] = action;  // balancing action, byte 140 + 32
+
+    TestableJkBmsBle bms;
+    bms.set_protocol_version(PROTOCOL_VERSION_JK02_32S);
+    text_sensor::TextSensor balancer_status;
+    bms.set_balancer_status_text_sensor(&balancer_status);
+    bms.decode_jk02_cell_info_(data);
+    EXPECT_EQ(balancer_status.state, expected) << "action " << int(action);
+  }
+}
+
 TEST(JkBmsV19CellInfoTest, NoWireResistanceWarnings) {
   TestableJkBmsBle bms;
   bms.set_protocol_version(PROTOCOL_VERSION_JK02_32S);

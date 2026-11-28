@@ -128,6 +128,15 @@ TEST(JkBmsJk04CellInfoTest, TotalRuntime) {
   EXPECT_FLOAT_EQ(runtime.state, 1873811.0f);
 }
 
+TEST(JkBmsJk04CellInfoTest, BalancerStatusChargeBalancing) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK04);
+  text_sensor::TextSensor balancer_status;
+  bms.set_balancer_status_text_sensor(&balancer_status);
+  bms.decode_jk04_cell_info_(CELL_INFO_JK04);  // byte 220: 0x01
+  EXPECT_EQ(balancer_status.state, "Charge balancing");
+}
+
 TEST(JkBmsJk04CellInfoTest, Balancing) {
   TestableJkBmsBle bms;
   bms.set_protocol_version(PROTOCOL_VERSION_JK04);
