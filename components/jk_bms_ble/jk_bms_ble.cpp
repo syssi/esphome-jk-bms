@@ -843,11 +843,6 @@ bool JkBmsBle::send_frame_(const CommandQueue::Command &command) {
 
 bool JkBmsBle::sync_time() {
 #ifdef USE_TIME
-  if (this->protocol_version_ != PROTOCOL_VERSION_JK02_32S) {
-    ESP_LOGW(TAG, "Can't sync time: only supported by JK02_32S devices");
-    return false;
-  }
-
   if (this->time_id_ == nullptr) {
     ESP_LOGW(TAG, "Can't sync time: no time_id configured");
     return false;
@@ -884,8 +879,7 @@ void JkBmsBle::update() {}
 // frame reports a real-time clock
 void JkBmsBle::sync_time_on_connect_() {
 #if defined(USE_ESP32) && defined(USE_TIME)
-  if (this->time_id_ == nullptr || this->time_synced_ || !this->has_clock_ ||
-      this->protocol_version_ != PROTOCOL_VERSION_JK02_32S)
+  if (this->time_id_ == nullptr || this->time_synced_ || !this->has_clock_)
     return;
 
   if (!this->time_id_->now().is_valid()) {
