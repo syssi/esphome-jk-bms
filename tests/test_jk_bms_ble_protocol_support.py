@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import esphome.config_validation as cv  # noqa: E402
-from esphome.const import CONF_ID  # noqa: E402
+from esphome.const import CONF_ID, CONF_TIME_ID  # noqa: E402
 import esphome.final_validate as fv  # noqa: E402
 import pytest  # noqa: E402
 
@@ -25,6 +25,7 @@ from components.jk_bms_ble import (  # noqa: E402
     text,
     text_sensor,
     validate_protocol_support,
+    validate_time_id,
 )
 
 HUB_ID = "bms0"
@@ -200,11 +201,28 @@ def test_requests_work_with_every_protocol_version():
         (button.CONF_SHUTDOWN, "JK04"),
         (button.CONF_RETRIEVE_LOGBOOK, "JK04"),
         (button.CONF_HEATING_TEST, "JK02_24S"),
+        (button.CONF_SYNC_TIME, "JK04"),
+        (button.CONF_SYNC_TIME, "JK02_24S"),
     ],
 )
 def test_jk02_buttons_are_rejected(key, protocol_version):
     with pytest.raises(cv.Invalid, match=f"button '{key}'"):
         _final_validate(button.FINAL_VALIDATE_SCHEMA, protocol_version, {key: {}})
+
+
+@pytest.mark.parametrize("protocol_version", ["JK04", "JK02_24S"])
+def test_time_id_is_rejected_without_clock(protocol_version):
+    with pytest.raises(
+        cv.Invalid, match="'time_id' isn't supported.*supported: JK02_32S"
+    ):
+        validate_time_id(
+            {CONF_PROTOCOL_VERSION: protocol_version, CONF_TIME_ID: "sntp"}
+        )
+
+
+def test_time_id_works_with_jk02_32s():
+    validate_time_id({CONF_PROTOCOL_VERSION: "JK02_32S", CONF_TIME_ID: "sntp"})
+    validate_time_id({CONF_PROTOCOL_VERSION: "JK04"})
 
 
 def test_other_hubs_are_ignored():
