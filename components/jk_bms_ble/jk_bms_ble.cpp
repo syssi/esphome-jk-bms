@@ -404,6 +404,9 @@ static constexpr CommandName COMMAND_NAMES[] = {
     {0x3B, "Discharge UTP recovery"},
     {0x64, "Voltage calibration"},
     {0x67, "Current calibration"},
+    {0x68, "Load Li-Ion preset"},
+    {0x69, "Load LiFePO4 preset"},
+    {0x6A, "Load LTO preset"},
     {0x6B, "Emergency"},
     {0x6C, "Time sync"},
     {0x6E, "SOC calibration"},
@@ -700,6 +703,7 @@ void JkBmsBle::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gat
     case ESP_GATTC_REG_FOR_NOTIFY_EVT: {
       this->node_state = espbt::ClientState::ESTABLISHED;
       this->status_notification_received_ = false;
+      this->commands_logged_ = false;
 #ifdef USE_TIME
       this->time_synced_ = false;
 #endif
@@ -2180,26 +2184,30 @@ void JkBmsBle::decode_device_info_(const std::vector<uint8_t> &data) {
   format_bitmask_hex<SUPPORTED_COMMANDS_BITMASK_SIZE>(supported_commands, data.data() + 150);
   ESP_LOGI(TAG, "  Supported commands bitmask: %s", supported_commands);
   this->publish_state_(this->supported_commands_bitmask_hex_text_sensor_, supported_commands);
-#if ESPHOME_LOG_LEVEL >= ESPHOME_LOG_LEVEL_VERBOSE
-  ESP_LOGV(TAG, "  Supported commands:");
-  for (size_t command = 0; command < SUPPORTED_COMMANDS_BITMASK_SIZE * 8; command++) {
-    if (check_bit_(data[150 + command / 8], 1 << (command % 8))) {
-      ESP_LOGV(TAG, "   - 0x%02X: %s", (unsigned) command, command_name(command));
-    }
-  }
-#endif
-  // Warn once about configured write entities whose command the BMS doesn't list. The write is still sent.
-  uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
-  if (!this->unsupported_write_commands_checked_ &&
-      unsupported_write_commands(this->write_commands_, data.data() + 150, unsupported)) {
-    ESP_LOGW(TAG, "  Unsupported commands of configured entities (writing them may fail):");
+  // Once per connection: the supported commands, marking those of configured entities, then the configured ones the
+  // BMS doesn't list. Writes are sent either way.
+  if (!this->commands_logged_) {
+    this->commands_logged_ = true;
+    const uint8_t *supported = data.data() + 150;
+    if (std::any_of(supported, supported + SUPPORTED_COMMANDS_BITMASK_SIZE, [](uint8_t b) { return b; }))
+      ESP_LOGI(TAG, "  Supported commands ([x] = configured):");
     for (size_t command = 0; command < SUPPORTED_COMMANDS_BITMASK_SIZE * 8; command++) {
-      if (check_bit_(unsupported[command / 8], 1 << (command % 8))) {
-        ESP_LOGW(TAG, "   - 0x%02X: %s", (unsigned) command, command_name(command));
+      if (check_bit_(supported[command / 8], 1 << (command % 8))) {
+        ESP_LOGI(TAG, "   - [%c] 0x%02X: %s",
+                 check_bit_(this->write_commands_[command / 8], 1 << (command % 8)) ? 'x' : ' ', (unsigned) command,
+                 command_name(command));
+      }
+    }
+    uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
+    if (unsupported_write_commands(this->write_commands_, supported, unsupported)) {
+      ESP_LOGW(TAG, "  Unsupported commands of configured entities (writing them may fail):");
+      for (size_t command = 0; command < SUPPORTED_COMMANDS_BITMASK_SIZE * 8; command++) {
+        if (check_bit_(unsupported[command / 8], 1 << (command % 8))) {
+          ESP_LOGW(TAG, "   - 0x%02X: %s", (unsigned) command, command_name(command));
+        }
       }
     }
   }
-  this->unsupported_write_commands_checked_ = true;
 
   // 182  2    0x00 0x00         Dealer ID
   // ESP_LOGD(TAG, "  Dealer ID: %u", jk_get_16bit(182));

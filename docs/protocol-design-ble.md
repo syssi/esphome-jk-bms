@@ -316,10 +316,14 @@ clear e.g. the GPS (`0x29`, `0x35`, `0x36`) and special charger (`0x2C`) command
 features they have, like heating (`0x27`) and emergency mode (`0x6B`). The bits don't match the commands
 `jk_bms_ble` writes in every case, e.g. no captured device sets `0x6E`/`0x6F` (SOC/SOH calibration). Published via
 `text_sensor.supported_commands_bitmask_hex` as one 256-bit little-endian value, most significant byte first like
-the errors bitmask: bit N of the value is command N. On the first device info frame `jk_bms_ble` logs a warning
-for every configured write entity whose command bit is cleared, but still sends the write. It skips the commands no
-captured device sets although the BMS takes them: the actions (`0x65`, `0x66`, `0x6D`, `0x9D`), the multiplexed
-port (`0x2A`) and the UART2 protocol (`0xA8`). Captured values:
+the errors bitmask: bit N of the value is command N.
+
+On the first device info frame of each connection `jk_bms_ble` logs the supported commands, marking those of
+configured write entities with `[x]`, and below it a warning listing the configured write entities whose command bit
+is cleared. The write is still sent. The check skips the commands no captured device sets although the BMS takes
+them: the actions (`0x65`, `0x66`, `0x6D`, `0x9D`), the multiplexed port (`0x2A`) and the UART2 protocol (`0xA8`).
+
+Captured values:
 
 | Software version | Supported commands |
 |------------------|--------------------|

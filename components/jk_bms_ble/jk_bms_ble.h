@@ -687,7 +687,8 @@ class JkBmsBle :
 
   bool has_clock_{false};
   uint8_t write_commands_[SUPPORTED_COMMANDS_BITMASK_SIZE]{};
-  bool unsupported_write_commands_checked_{false};
+  // Whether the command lists of the device info frame were logged on this connection
+  bool commands_logged_{false};
   float jk04_adc_vref_{NAN};
   float jk04_battery_voltage_{NAN};
   std::vector<uint8_t> frame_buffer_;
