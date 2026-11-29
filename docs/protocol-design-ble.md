@@ -348,16 +348,16 @@ version instead (`< 11` → `JK02_24S`, `>= 11` → `JK02_32S`) and warns about 
 |              0-3 |      4 | Header | hex | - | - | 0x55 0xAA 0xEB 0x90 |
 |                4 |      1 | Frame type | hex | - | - | 0x01 |
 |                5 |      1 | Frame counter | uint8 | - | - | - |
-|              6-9 |      4 | Smart sleep voltage | uint32 | 0.001 | V | - |
+|              6-9 |      4 | Smart sleep voltage | uint32 | 0.001 | V | JK02_24S: cell recognition voltage (0.6 V on all captured devices), not published |
 |            10-13 |      4 | Cell UVP (undervoltage protection) | uint32 | 0.001 | V | - |
 |            14-17 |      4 | Cell UVPR (undervoltage protection recovery) | uint32 | 0.001 | V | - |
 |            18-21 |      4 | Cell OVP (overvoltage protection) | uint32 | 0.001 | V | - |
 |            22-25 |      4 | Cell OVPR (overvoltage protection recovery) | uint32 | 0.001 | V | - |
 |            26-29 |      4 | Balance trigger voltage | uint32 | 0.001 | V | - |
-|            30-33 |      4 | SOC 100% voltage | uint32 | 0.001 | V | - |
-|            34-37 |      4 | SOC 0% voltage | uint32 | 0.001 | V | - |
-|            38-41 |      4 | Cell request charge voltage (RCV) | uint32 | 0.001 | V | - |
-|            42-45 |      4 | Cell request float voltage (RFV) | uint32 | 0.001 | V | - |
+|            30-33 |      4 | SOC 100% voltage | uint32 | 0.001 | V | JK02_24S: unused (always 0), not published |
+|            34-37 |      4 | SOC 0% voltage | uint32 | 0.001 | V | JK02_24S: unused (always 0), not published |
+|            38-41 |      4 | Cell request charge voltage (RCV) | uint32 | 0.001 | V | JK02_24S: unused (always 0), not published |
+|            42-45 |      4 | Cell request float voltage (RFV) | uint32 | 0.001 | V | JK02_24S: unused (always 0), not published |
 |            46-49 |      4 | Power off voltage | uint32 | 0.001 | V | - |
 |            50-53 |      4 | Max charge current | uint32 | 0.001 | A | - |
 |            54-57 |      4 | Charge OCP delay | uint32 | 1.0 | s | - |
