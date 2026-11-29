@@ -27,6 +27,7 @@ from .. import (
     VERIFY_DEVICE_INFO,
     VERIFY_NONE,
     VERIFY_SETTINGS,
+    add_write_command,
     check_write_table,
     deprecated_renames,
     jk_bms_ble_ns,
@@ -788,6 +789,7 @@ async def to_code(config):
             cg.add(var.set_length(length))
             cg.add(var.set_jk04_length(jk04_length))
             cg.add(var.set_verify(verify))
+            add_write_command(hub, (jk04, jk02_24s, jk02_32s))
 
 
 FINAL_VALIDATE_SCHEMA = validate_protocol_support("number", NUMBERS)

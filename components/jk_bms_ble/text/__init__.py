@@ -7,6 +7,7 @@ from .. import (
     CONF_JK_BMS_BLE_ID,
     JK_BMS_BLE_COMPONENT_SCHEMA,
     VERIFY_DEVICE_INFO,
+    add_write_command,
     check_write_table,
     common_register,
     jk_bms_ble_ns,
@@ -117,6 +118,7 @@ async def to_code(config):
         cg.add(var.set_parent(hub))
         cg.add(var.set_holding_register(common_register(key, entry)))
         cg.add(var.set_verify(verify))
+        add_write_command(hub, entry)
         cg.add(var.set_min_write_length(min_length))
         cg.add(var.set_max_write_length(max_length))
         if key in NAME_CHARSET_TEXTS:

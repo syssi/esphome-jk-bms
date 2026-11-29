@@ -8,6 +8,7 @@ from .. import (
     JK_BMS_BLE_COMPONENT_SCHEMA,
     VERIFY_NONE,
     VERIFY_SETTINGS,
+    add_write_command,
     check_write_table,
     jk_bms_ble_ns,
     validate_protocol_support,
@@ -178,6 +179,7 @@ async def to_code(config):
             cg.add(var.set_jk02_holding_register(jk02_24s))
             cg.add(var.set_jk02_32s_holding_register(jk02_32s))
             cg.add(var.set_verify(verify))
+            add_write_command(hub, (jk04, jk02_24s, jk02_32s))
 
 
 FINAL_VALIDATE_SCHEMA = validate_protocol_support("switch", SWITCHES)

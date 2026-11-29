@@ -11,6 +11,7 @@ from .. import (
     JK_BMS_BLE_COMPONENT_SCHEMA,
     VERIFY_DEVICE_INFO,
     VERIFY_SETTINGS,
+    add_write_command,
     check_write_table,
     common_register,
     jk_bms_ble_ns,
@@ -292,6 +293,7 @@ async def to_code(config):
         cg.add(var.set_holding_register(common_register(key, entry)))
         cg.add(var.set_data_len(data_len))
         cg.add(var.set_verify(verify))
+        add_write_command(hub, entry)
 
         # Emit a static constexpr lookup table in flash and hand a pointer to the hub.
         # This keeps the option strings as the single source of truth in Python while
@@ -318,6 +320,7 @@ async def to_code(config):
         cg.add(var.set_verify(LOAD_CONFIG_PRESET_VERIFY))
         for opt, registers in LOAD_CONFIG_PRESET_OPTIONS.items():
             cg.add(var.add_option_register(opt, common_register(opt, registers)))
+            add_write_command(hub, registers)
 
 
 FINAL_VALIDATE_SCHEMA = validate_protocol_support(

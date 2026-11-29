@@ -698,6 +698,25 @@ TEST(JkBmsBlePublishDeviceUnavailableTest, KeepsSelects) {
   }
 }
 
+TEST(JkBmsBleUnsupportedWriteCommandsTest, IgnoresDevicesWithoutBitmask) {
+  // JK02_24S and JK04 devices don't report their commands: nothing counts as unsupported
+  TestableJkBmsBle bms;
+  bms.add_write_command(0x01);
+  bms.add_write_command(0xB7);
+  const uint8_t supported[SUPPORTED_COMMANDS_BITMASK_SIZE] = {};
+  uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
+  EXPECT_FALSE(JkBmsBle::unsupported_write_commands(bms.write_commands_, supported, unsupported));
+  EXPECT_TRUE(commands_of(unsupported).empty());
+}
+
+TEST(JkBmsBleUnsupportedWriteCommandsTest, NoWriteEntities) {
+  TestableJkBmsBle bms;
+  uint8_t supported[SUPPORTED_COMMANDS_BITMASK_SIZE] = {};
+  supported[0] = 0x02;
+  uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
+  EXPECT_FALSE(JkBmsBle::unsupported_write_commands(bms.write_commands_, supported, unsupported));
+}
+
 #undef ENTITY_SETTER
 
 }  // namespace esphome::jk_bms_ble::testing

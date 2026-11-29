@@ -26,6 +26,17 @@ TEST(JkBmsV11DeviceInfoTest, SupportedCommandsBitmask) {
   EXPECT_EQ(supported_commands.state, "0x0000000000000100001FFEE7D8C0000000001F90000000000201E9AFFFFFFFFE");
 }
 
+TEST(JkBmsV11DeviceInfoTest, UnsupportedWriteCommands) {
+  // Unlike V19, this device doesn't list the heating temperatures (0x37, 0x38) and the Re-Bulk SOC (0xB7)
+  TestableJkBmsBle bms;
+  for (uint8_t command : {0x1C, 0x27, 0x37, 0x38, 0xB3, 0xB7})
+    bms.add_write_command(command);
+  uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
+  EXPECT_TRUE(
+      JkBmsBle::unsupported_write_commands(bms.write_commands_, DEVICE_INFO_JK02_32S_V11.data() + 150, unsupported));
+  EXPECT_EQ(commands_of(unsupported), (std::vector<uint8_t>{0x37, 0x38, 0xB7}));
+}
+
 TEST(JkBmsV11DeviceInfoTest, HardwareVersion) {
   TestableJkBmsBle bms;
   text_sensor::TextSensor hw;
