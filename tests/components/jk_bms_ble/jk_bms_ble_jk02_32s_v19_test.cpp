@@ -294,6 +294,58 @@ TEST(JkBmsV19CellInfoTest, UserAlarm2DoesNotSetPrecharging) {
   EXPECT_FALSE(precharging.state);
 }
 
+// Charger plugged (byte 245), PCL module (byte 274) and LCD buzzer alarm (byte 281 bit 0).
+// The capture was taken without a charger and without an active alarm.
+TEST(JkBmsV19CellInfoTest, ChargerPclModuleAndLcdBuzzerAlarmOff) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK02_32S);
+  binary_sensor::BinarySensor charger_plugged, pcl_module, lcd_buzzer_alarm;
+  bms.set_charger_plugged_binary_sensor(&charger_plugged);
+  bms.set_pcl_module_binary_sensor(&pcl_module);
+  bms.set_lcd_buzzer_alarm_binary_sensor(&lcd_buzzer_alarm);
+  bms.decode_jk02_cell_info_(CELL_INFO_JK02_32S_V19);
+  ASSERT_TRUE(charger_plugged.has_state());
+  ASSERT_TRUE(pcl_module.has_state());
+  ASSERT_TRUE(lcd_buzzer_alarm.has_state());
+  EXPECT_FALSE(charger_plugged.state);
+  EXPECT_FALSE(pcl_module.state);
+  EXPECT_FALSE(lcd_buzzer_alarm.state);
+}
+
+// None of the captures shows these states, so they are set on a copy of the real frame.
+TEST(JkBmsV19CellInfoTest, ChargerPclModuleAndLcdBuzzerAlarmOn) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK02_32S);
+  binary_sensor::BinarySensor charger_plugged, pcl_module, lcd_buzzer_alarm, dry_contact_1, dry_contact_2;
+  bms.set_charger_plugged_binary_sensor(&charger_plugged);
+  bms.set_pcl_module_binary_sensor(&pcl_module);
+  bms.set_lcd_buzzer_alarm_binary_sensor(&lcd_buzzer_alarm);
+  bms.set_dry_contact_1_binary_sensor(&dry_contact_1);
+  bms.set_dry_contact_2_binary_sensor(&dry_contact_2);
+  auto frame = CELL_INFO_JK02_32S_V19;
+  frame[245] = 0x01;
+  frame[274] = 0x01;
+  frame[281] = 0x01;
+  bms.decode_jk02_cell_info_(frame);
+  EXPECT_TRUE(charger_plugged.state);
+  EXPECT_TRUE(pcl_module.state);
+  EXPECT_TRUE(lcd_buzzer_alarm.state);
+  EXPECT_FALSE(dry_contact_1.state);
+  EXPECT_FALSE(dry_contact_2.state);
+}
+
+// The buzzer bit shares byte 281 with the dry contacts and must not follow them.
+TEST(JkBmsV19CellInfoTest, DryContactsDoNotSetLcdBuzzerAlarm) {
+  TestableJkBmsBle bms;
+  bms.set_protocol_version(PROTOCOL_VERSION_JK02_32S);
+  binary_sensor::BinarySensor lcd_buzzer_alarm;
+  bms.set_lcd_buzzer_alarm_binary_sensor(&lcd_buzzer_alarm);
+  auto frame = CELL_INFO_JK02_32S_V19;
+  frame[281] = 0x06;
+  bms.decode_jk02_cell_info_(frame);
+  EXPECT_FALSE(lcd_buzzer_alarm.state);
+}
+
 // Protection recovery countdowns (bytes 202-213, uint16, seconds). The captured frame
 // wasn't recorded during a protection event, so all countdowns are zero.
 TEST(JkBmsV19CellInfoTest, ProtectionRecoveryCountdownsIdle) {

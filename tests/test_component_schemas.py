@@ -297,7 +297,14 @@ class TestJkBmsBleBinarySensorConstants:
         assert (
             ble_binary_sensor.CONF_PRECHARGING in ble_binary_sensor.BINARY_SENSOR_DEFS
         )
-        assert len(ble_binary_sensor.BINARY_SENSOR_DEFS) == 8
+        for key in (
+            ble_binary_sensor.CONF_CHARGER_PLUGGED,
+            ble_binary_sensor.CONF_PCL_MODULE,
+            ble_binary_sensor.CONF_LCD_BUZZER_ALARM,
+        ):
+            assert key in ble_binary_sensor.BINARY_SENSOR_DEFS
+            assert ble_binary_sensor.BINARY_SENSORS[key] == [False, False, True]
+        assert len(ble_binary_sensor.BINARY_SENSOR_DEFS) == 11
 
 
 class TestJkBmsBleSelectConstants:

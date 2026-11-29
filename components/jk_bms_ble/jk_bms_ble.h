@@ -229,6 +229,15 @@ class JkBmsBle :
   void set_dry_contact_2_binary_sensor(binary_sensor::BinarySensor *dry_contact_2_binary_sensor) {
     dry_contact_2_binary_sensor_ = dry_contact_2_binary_sensor;
   }
+  void set_charger_plugged_binary_sensor(binary_sensor::BinarySensor *charger_plugged_binary_sensor) {
+    charger_plugged_binary_sensor_ = charger_plugged_binary_sensor;
+  }
+  void set_pcl_module_binary_sensor(binary_sensor::BinarySensor *pcl_module_binary_sensor) {
+    pcl_module_binary_sensor_ = pcl_module_binary_sensor;
+  }
+  void set_lcd_buzzer_alarm_binary_sensor(binary_sensor::BinarySensor *lcd_buzzer_alarm_binary_sensor) {
+    lcd_buzzer_alarm_binary_sensor_ = lcd_buzzer_alarm_binary_sensor;
+  }
 
   void set_throttle(uint32_t throttle) { this->throttle_ = throttle; }
   void set_min_cell_voltage_sensor(sensor::Sensor *min_cell_voltage_sensor) {
@@ -538,6 +547,9 @@ class JkBmsBle :
   binary_sensor::BinarySensor *heating_binary_sensor_{nullptr};
   binary_sensor::BinarySensor *dry_contact_1_binary_sensor_{nullptr};
   binary_sensor::BinarySensor *dry_contact_2_binary_sensor_{nullptr};
+  binary_sensor::BinarySensor *charger_plugged_binary_sensor_{nullptr};
+  binary_sensor::BinarySensor *pcl_module_binary_sensor_{nullptr};
+  binary_sensor::BinarySensor *lcd_buzzer_alarm_binary_sensor_{nullptr};
 
   number::Number *smart_sleep_voltage_number_{nullptr};
   number::Number *balance_trigger_voltage_number_{nullptr};

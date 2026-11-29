@@ -404,7 +404,7 @@ TEST(JkBmsBleDispatchTest, Jk04ModeDispatches) {
 TEST(JkBmsBlePublishDeviceUnavailableTest, InvalidatesBinarySensors) {
   TestableJkBmsBle bms;
   binary_sensor::BinarySensor online, balancing, precharging, charging, discharging, heating, dry_contact_1;
-  binary_sensor::BinarySensor dry_contact_2;
+  binary_sensor::BinarySensor dry_contact_2, charger_plugged, pcl_module, lcd_buzzer_alarm;
   bms.set_online_status_binary_sensor(&online);
   bms.set_balancing_binary_sensor(&balancing);
   bms.set_precharging_binary_sensor(&precharging);
@@ -413,8 +413,12 @@ TEST(JkBmsBlePublishDeviceUnavailableTest, InvalidatesBinarySensors) {
   bms.set_heating_binary_sensor(&heating);
   bms.set_dry_contact_1_binary_sensor(&dry_contact_1);
   bms.set_dry_contact_2_binary_sensor(&dry_contact_2);
+  bms.set_charger_plugged_binary_sensor(&charger_plugged);
+  bms.set_pcl_module_binary_sensor(&pcl_module);
+  bms.set_lcd_buzzer_alarm_binary_sensor(&lcd_buzzer_alarm);
   const std::vector<binary_sensor::BinarySensor *> binary_sensors = {
-      &balancing, &precharging, &charging, &discharging, &heating, &dry_contact_1, &dry_contact_2};
+      &balancing,     &precharging,   &charging,        &discharging, &heating,
+      &dry_contact_1, &dry_contact_2, &charger_plugged, &pcl_module,  &lcd_buzzer_alarm};
 
   online.publish_state(true);
   for (auto *binary_sensor : binary_sensors) {

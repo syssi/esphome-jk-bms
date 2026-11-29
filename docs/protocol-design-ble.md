@@ -214,12 +214,14 @@ uint8_t crc(const uint8_t data[], const uint16_t len) {
 |          216-217 |      2 | Reserved | - | - | - | - |
 |          218-219 |      2 | Emergency time countdown | uint16 | 1 | s | >0 = Emergency active |
 |          226-229 |      4 | Battery voltage correction factor | float32 | - | - | Logged only; IEEE 754 single precision |
+|              245 |      1 | Charger plugged | Raw | - | - | JK02_32S only; 0=Off, 1=On. Published via `binary_sensor.charger_plugged` |
 |          254-255 |      2 | Temperature Sensor 5 | int16 | 0.1 | °C | Mirrors the MOS temperature on devices without a fifth probe (e.g. JK-B1A8S10P) |
 |          256-257 |      2 | Temperature Sensor 4 | int16 | 0.1 | °C | -2000 = probe not connected (published as unknown) |
 |          258-259 |      2 | Temperature Sensor 3 | int16 | 0.1 | °C | -2000 = probe not connected (published as unknown) |
+|              274 |      1 | PCL module (current limiter) | Raw | - | - | JK02_32S only; 0=Off, 1=On. Published via `binary_sensor.pcl_module` |
 |          278-279 |      2 | Charge status time elapsed | uint16 | 1 | s | JK02_32S only |
 |              280 |      1 | Charge status ID | uint8 | - | - | JK02_32S only; 0=Bulk, 1=Absorption, 2=Float |
-|              281 |      1 | Dry contact switch status | Raw | - | - | JK02_32S only; see dry contact bitmask notes below |
+|              281 |      1 | Switch status | Raw | - | - | JK02_32S only; see switch status bitmask notes below |
 |              299 |      1 | CRC checksum | uint8 | - | - | - |
 
 Errors bitmask notes (little-endian):
@@ -265,7 +267,8 @@ Both variants share the same bit layout. Published as a zero-padded hex string v
 | 30 | *(unused)* | JK02_32S only |
 | 31 | *(unused)* | JK02_32S only |
 
-Dry contact bitmask notes for byte 281 (JK02_32S only):
+Switch status bitmask notes for byte 281 (JK02_32S only):
+- bit0 (0x01): LCD buzzer alarm active (`binary_sensor.lcd_buzzer_alarm`)
 - bit1 (0x02): DRY1 active
 - bit2 (0x04): DRY2 active
 

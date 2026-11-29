@@ -466,6 +466,9 @@ void JkBmsBle::dump_config() {  // NOLINT(google-readability-function-size,reada
   LOG_BINARY_SENSOR("", "Online Status", this->online_status_binary_sensor_);
   LOG_BINARY_SENSOR("", "Dry Contact 1", this->dry_contact_1_binary_sensor_);
   LOG_BINARY_SENSOR("", "Dry Contact 2", this->dry_contact_2_binary_sensor_);
+  LOG_BINARY_SENSOR("", "Charger Plugged", this->charger_plugged_binary_sensor_);
+  LOG_BINARY_SENSOR("", "PCL Module", this->pcl_module_binary_sensor_);
+  LOG_BINARY_SENSOR("", "LCD Buzzer Alarm", this->lcd_buzzer_alarm_binary_sensor_);
 
   LOG_SENSOR("", "Minimum Cell Voltage", this->min_cell_voltage_sensor_);
   LOG_SENSOR("", "Maximum Cell Voltage", this->max_cell_voltage_sensor_);
@@ -1311,12 +1314,19 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   ESP_LOGD(TAG, "PCL Module State: %s", ONOFF((bool) data[242 + offset]));
 
   if (frame_version == FRAME_VERSION_JK02_32S) {
-    // 249+32   1   0x02                   Dry contact bitmask                          0x00: DRY and DRY2 off
+    // 249+32   1   0x02                   Switch status bitmask                        0x00: all off
+    //                                                                                  0x01: LCD buzzer alarm on
     //                                                                                  0x02: DRY1 on
     //                                                                                  0x04: DRY2 on
-    //                                                                                  0x06: DRY1 and DRY2 on
+    this->publish_state_(this->lcd_buzzer_alarm_binary_sensor_, check_bit_(data[249 + offset], 1));
     this->publish_state_(this->dry_contact_1_binary_sensor_, check_bit_(data[249 + offset], 2));
     this->publish_state_(this->dry_contact_2_binary_sensor_, check_bit_(data[249 + offset], 4));
+
+    // 213+32   1   0x00                   Charger plugged                              0x00: off, 0x01: on
+    this->publish_state_(this->charger_plugged_binary_sensor_, (bool) data[213 + offset]);
+
+    // 242+32   1   0x00                   PCL module (current limiter) active          0x00: off, 0x01: on
+    this->publish_state_(this->pcl_module_binary_sensor_, (bool) data[242 + offset]);
 
     uint16_t raw_emergency_time_countdown = jk_get_16bit(186 + offset);
     ESP_LOGI(TAG, "Emergency switch: %s", ONOFF(raw_emergency_time_countdown > 0));
@@ -2359,6 +2369,9 @@ void JkBmsBle::publish_device_unavailable_() {
   this->invalidate_binary_sensor_(this->heating_binary_sensor_);
   this->invalidate_binary_sensor_(this->dry_contact_1_binary_sensor_);
   this->invalidate_binary_sensor_(this->dry_contact_2_binary_sensor_);
+  this->invalidate_binary_sensor_(this->charger_plugged_binary_sensor_);
+  this->invalidate_binary_sensor_(this->pcl_module_binary_sensor_);
+  this->invalidate_binary_sensor_(this->lcd_buzzer_alarm_binary_sensor_);
 
   this->publish_state_(min_cell_voltage_sensor_, NAN);
   this->publish_state_(max_cell_voltage_sensor_, NAN);
