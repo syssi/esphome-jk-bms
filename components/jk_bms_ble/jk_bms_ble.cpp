@@ -1174,11 +1174,9 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   }
 
   // 114   4   0x00 0x00 0x00 0x00    Wire resistance warning bitmask (each bit indicates a warning per cell / wire)
-  if (frame_version == FRAME_VERSION_JK02_32S) {
-    char wire_hex[bitmask_hex_size(4)];
-    this->publish_state_(this->wire_resistance_warning_bitmask_hex_text_sensor_,
-                         format_bitmask_hex<4>(wire_hex, data.data() + 114 + offset));
-  }
+  char wire_hex[bitmask_hex_size(4)];
+  this->publish_state_(this->wire_resistance_warning_bitmask_hex_text_sensor_,
+                       format_bitmask_hex<4>(wire_hex, data.data() + 114 + offset));
 
   // 118   4   0x03 0xD0 0x00 0x00    Battery voltage       0.001        V
   float total_voltage = (float) jk_get_32bit(118 + offset) * 0.001f;

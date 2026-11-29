@@ -168,13 +168,25 @@ TEST(JkBmsV10CellInfoTest, ProtectionRecoveryCountdownsNotPublished) {
   EXPECT_FALSE(cell_ovp.has_state());
 }
 
-// Wire resistance warnings are only published for JK02_32S
-TEST(JkBmsV10CellInfoTest, WireResistanceWarningsNotPublished) {
+TEST(JkBmsV10CellInfoTest, NoWireResistanceWarnings) {
   TestableJkBmsBle bms;
   text_sensor::TextSensor wire_warnings;
   bms.set_wire_resistance_warning_bitmask_hex_text_sensor(&wire_warnings);
   bms.decode_jk02_cell_info_(CELL_INFO_JK02_24S_V10);
-  EXPECT_FALSE(wire_warnings.has_state());
+  EXPECT_EQ(wire_warnings.state, "0x00000000");
+}
+
+TEST(JkBmsV10CellInfoTest, WireResistanceWarnings) {
+  // Cells 1 and 24 at bytes 114-117, between the wire resistances (64-111) and the battery voltage (118)
+  std::vector<uint8_t> data = CELL_INFO_JK02_24S_V10;
+  data[114] = 0x01;
+  data[116] = 0x80;
+
+  TestableJkBmsBle bms;
+  text_sensor::TextSensor wire_warnings;
+  bms.set_wire_resistance_warning_bitmask_hex_text_sensor(&wire_warnings);
+  bms.decode_jk02_cell_info_(data);
+  EXPECT_EQ(wire_warnings.state, "0x00800001");
 }
 
 // Charger plugged, PCL module and LCD buzzer alarm are only decoded from JK02_32S frames.
