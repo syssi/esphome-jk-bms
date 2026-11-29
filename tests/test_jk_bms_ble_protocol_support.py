@@ -363,9 +363,7 @@ def test_read_only_tables_follow_their_columns():
     )
 
 
-def test_wire_resistance_warnings_skip_jk02_24s():
+def test_wire_resistance_warnings_work_with_every_protocol_version():
     key = text_sensor.CONF_WIRE_RESISTANCE_WARNING_BITMASK_HEX
-    for protocol_version in ("JK04", "JK02_32S"):
+    for protocol_version in PROTOCOL_VERSIONS:
         _final_validate(text_sensor.FINAL_VALIDATE_SCHEMA, protocol_version, {key: {}})
-    with pytest.raises(cv.Invalid, match=f"text_sensor '{key}'.*JK04, JK02_32S"):
-        _final_validate(text_sensor.FINAL_VALIDATE_SCHEMA, "JK02_24S", {key: {}})
