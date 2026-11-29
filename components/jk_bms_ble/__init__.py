@@ -224,6 +224,18 @@ JK_BMS_BLE_COMPONENT_SCHEMA = cv.Schema(
     }
 )
 
+
+def validate_time_id(config):
+    # The time source is only used to set the BMS clock (register 0x6C), which JK02_24S and JK04 devices don't have
+    if CONF_TIME_ID in config and str(config[CONF_PROTOCOL_VERSION]) != "JK02_32S":
+        raise cv.Invalid(
+            f"'{CONF_TIME_ID}' isn't supported by protocol_version {config[CONF_PROTOCOL_VERSION]} "
+            "(supported: JK02_32S)",
+            path=[CONF_TIME_ID],
+        )
+    return config
+
+
 CONFIG_SCHEMA = cv.All(
     cv.require_esphome_version(2026, 1, 0),
     cv.Schema(
@@ -241,6 +253,7 @@ CONFIG_SCHEMA = cv.All(
     )
     .extend(ble_client.BLE_CLIENT_SCHEMA)
     .extend(cv.polling_component_schema("5s")),
+    validate_time_id,
 )
 
 
