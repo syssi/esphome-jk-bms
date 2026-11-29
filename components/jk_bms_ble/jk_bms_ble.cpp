@@ -57,9 +57,6 @@ static const uint8_t ACKNOWLEDGEMENT_REGISTER = 0xC8;
 
 static const uint16_t MIN_RESPONSE_SIZE = 300;
 
-// Device info frame bytes 150-181 (JK02_32S): one bit per command, see decode_device_info_()
-static constexpr size_t SUPPORTED_COMMANDS_BITMASK_SIZE = 32;
-
 // Buffer size of a bitmask formatted by format_bitmask_hex(): "0x", two digits per byte and the terminator
 static constexpr size_t bitmask_hex_size(size_t bytes) { return 2 + bytes * 2 + 1; }
 
@@ -342,7 +339,6 @@ static constexpr const char *const LOGBOOK_CODES[] = {
     "",                                                    // 0xFF
 };
 
-#if ESPHOME_LOG_LEVEL >= ESPHOME_LOG_LEVEL_VERBOSE
 struct CommandName {
   uint8_t command;
   const char *name;
@@ -445,7 +441,6 @@ static const char *command_name(const uint8_t command) {
   }
   return "Unknown";
 }
-#endif
 
 uint8_t crc(const uint8_t data[], const uint16_t len) {
   uint8_t crc = 0;
@@ -2003,6 +1998,18 @@ optional<ProtocolVersion> JkBmsBle::jk02_protocol_version_for_software(const std
   return software_major >= 11 ? PROTOCOL_VERSION_JK02_32S : PROTOCOL_VERSION_JK02_24S;
 }
 
+bool JkBmsBle::unsupported_write_commands(const uint8_t *write_commands, const uint8_t *supported,
+                                          uint8_t *unsupported) {
+  const bool reported =
+      std::any_of(supported, supported + SUPPORTED_COMMANDS_BITMASK_SIZE, [](uint8_t b) { return b; });
+  bool any = false;
+  for (size_t i = 0; i < SUPPORTED_COMMANDS_BITMASK_SIZE; i++) {
+    unsupported[i] = reported ? write_commands[i] & ~supported[i] : 0;
+    any |= unsupported[i] != 0;
+  }
+  return any;
+}
+
 void JkBmsBle::decode_device_info_(const std::vector<uint8_t> &data) {
   auto jk_get_16bit = [&](size_t i) -> uint16_t { return (uint16_t(data[i + 1]) << 8) | (uint16_t(data[i + 0]) << 0); };
   auto jk_get_32bit = [&](size_t i) -> uint32_t {
@@ -2181,6 +2188,18 @@ void JkBmsBle::decode_device_info_(const std::vector<uint8_t> &data) {
     }
   }
 #endif
+  // Warn once about configured write entities whose command the BMS doesn't list. The write is still sent.
+  uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
+  if (!this->unsupported_write_commands_checked_ &&
+      unsupported_write_commands(this->write_commands_, data.data() + 150, unsupported)) {
+    for (size_t command = 0; command < SUPPORTED_COMMANDS_BITMASK_SIZE * 8; command++) {
+      if (check_bit_(unsupported[command / 8], 1 << (command % 8))) {
+        ESP_LOGW(TAG, "The BMS reports command 0x%02X (%s) as unsupported, writing it may fail", (unsigned) command,
+                 command_name(command));
+      }
+    }
+  }
+  this->unsupported_write_commands_checked_ = true;
 
   // 182  2    0x00 0x00         Dealer ID
   // ESP_LOGD(TAG, "  Dealer ID: %u", jk_get_16bit(182));

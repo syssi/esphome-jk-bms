@@ -5,6 +5,16 @@
 
 namespace esphome::jk_bms_ble::testing {
 
+// The commands set in a bitmask of SUPPORTED_COMMANDS_BITMASK_SIZE bytes
+inline std::vector<uint8_t> commands_of(const uint8_t *bitmask) {
+  std::vector<uint8_t> commands;
+  for (size_t command = 0; command < SUPPORTED_COMMANDS_BITMASK_SIZE * 8; command++) {
+    if (bitmask[command / 8] & (1 << (command % 8)))
+      commands.push_back(command);
+  }
+  return commands;
+}
+
 struct TestNumber : number::Number {
   void control(float) override {}
 };
@@ -37,6 +47,7 @@ class TestableJkBmsBle : public JkBmsBle {
   using JkBmsBle::frame_buffer_;
   using JkBmsBle::ieee_double_;
   using JkBmsBle::status_notification_received_;
+  using JkBmsBle::write_commands_;
 };
 
 }  // namespace esphome::jk_bms_ble::testing

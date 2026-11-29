@@ -174,6 +174,19 @@ def common_register(key, entry):
     return registers.pop()
 
 
+# Commands no known device lists in its supported commands bitmask although the BMS takes them: the actions and the
+# multiplexed port (0x2A, confirmed by a capture) and UART2 protocol (0xA8). They aren't checked to avoid false warnings.
+UNLISTED_COMMANDS = {0x2A, 0x65, 0x66, 0x6D, 0x9D, 0xA8}
+
+
+def add_write_command(hub, entry):
+    """Lets the hub warn if the BMS reports the JK02_32S command of a configured write entity as unsupported. Only
+    JK02_32S devices report their commands."""
+    command = entry[2]
+    if command and command not in UNLISTED_COMMANDS:
+        cg.add(hub.add_write_command(command))
+
+
 def validate_protocol_support(platform, table):
     """A final validation rejecting the entities of a table the protocol version of their hub doesn't support, see
     supported_protocol_versions()."""

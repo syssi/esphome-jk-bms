@@ -15,6 +15,7 @@ from .. import (
     CONF_JK_BMS_BLE_ID,
     JK_BMS_BLE_COMPONENT_SCHEMA,
     VERIFY_NONE,
+    add_write_command,
     check_write_table,
     common_register,
     jk_bms_ble_ns,
@@ -140,8 +141,10 @@ async def to_code(config):
             cg.add(var.set_parent(hub))
             cg.add(var.set_holding_register(common_register(key, entry)))
             cg.add(var.set_verify(verify))
+            add_write_command(hub, entry)
 
     if CONF_SYNC_TIME in config:
         conf = config[CONF_SYNC_TIME]
         var = await button.new_button(conf)
         cg.add(var.set_parent(hub))
+        add_write_command(hub, BUTTONS[CONF_SYNC_TIME])

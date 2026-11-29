@@ -87,6 +87,28 @@ TEST(JkBmsV19DeviceInfoTest, SupportedCommandsBitmask) {
   EXPECT_EQ(supported_commands.state, "0x000000000000000000EFFEF7D8C0000000001F90000000000F8DE9AFFFFFFFFF");
 }
 
+TEST(JkBmsV19DeviceInfoTest, UnsupportedWriteCommands) {
+  // Smart sleep voltage (0x01) and heating start temperature (0x37) are listed, SOC calibration (0x6E) and the
+  // request float voltage time (0xB4) aren't
+  TestableJkBmsBle bms;
+  for (uint8_t command : {0x01, 0x37, 0x6E, 0xB4})
+    bms.add_write_command(command);
+  uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
+  EXPECT_TRUE(
+      JkBmsBle::unsupported_write_commands(bms.write_commands_, DEVICE_INFO_JK02_32S_V19.data() + 150, unsupported));
+  EXPECT_EQ(commands_of(unsupported), (std::vector<uint8_t>{0x6E, 0xB4}));
+}
+
+TEST(JkBmsV19DeviceInfoTest, SupportedWriteCommands) {
+  TestableJkBmsBle bms;
+  for (uint8_t command : {0x01, 0x1D, 0x6C, 0x96, 0x97, 0xA1, 0xB3})
+    bms.add_write_command(command);
+  uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
+  EXPECT_FALSE(
+      JkBmsBle::unsupported_write_commands(bms.write_commands_, DEVICE_INFO_JK02_32S_V19.data() + 150, unsupported));
+  EXPECT_TRUE(commands_of(unsupported).empty());
+}
+
 TEST(JkBmsV19DeviceInfoTest, DevicePassword) {
   TestableJkBmsBle bms;
   TestText device_password;

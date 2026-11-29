@@ -44,6 +44,9 @@ enum ProtocolVersion {
 static const uint8_t ACKNOWLEDGEMENT_STATUS_REJECTED = 0x00;
 static const uint8_t ACKNOWLEDGEMENT_STATUS_OK = 0x01;
 
+// Device info frame bytes 150-181 (JK02_32S): one bit per command, see decode_device_info_()
+static constexpr size_t SUPPORTED_COMMANDS_BITMASK_SIZE = 32;
+
 class JkBmsBle :
 #ifdef USE_ESP32
     public esphome::ble_client::BLEClientNode,
@@ -495,6 +498,12 @@ class JkBmsBle :
   static uint32_t encode_time(time_t utc);
   static time_t decode_time(uint32_t value);
   static optional<ProtocolVersion> jk02_protocol_version_for_software(const std::string &software_version);
+  // Marks the command of a configured write entity, checked against the supported commands bitmask of the BMS
+  void add_write_command(uint8_t command) { write_commands_[command / 8] |= 1 << (command % 8); }
+  // Fills `unsupported` with the commands of `write_commands` that `supported` lacks (bitmasks of
+  // SUPPORTED_COMMANDS_BITMASK_SIZE bytes, bit N = command N). Returns whether there are any. An all-zero `supported`
+  // means the device doesn't report its commands, so nothing counts as unsupported.
+  static bool unsupported_write_commands(const uint8_t *write_commands, const uint8_t *supported, uint8_t *unsupported);
 #ifdef USE_ESP32
   // Queues the write and sends it once the BMS acknowledged the previous command. `verify` is a set of Verify
   // flags naming the frames read back afterwards. Returns false if the link is down or the immediate send failed; true
@@ -677,6 +686,8 @@ class JkBmsBle :
 #endif
 
   bool has_clock_{false};
+  uint8_t write_commands_[SUPPORTED_COMMANDS_BITMASK_SIZE]{};
+  bool unsupported_write_commands_checked_{false};
   float jk04_adc_vref_{NAN};
   float jk04_battery_voltage_{NAN};
   std::vector<uint8_t> frame_buffer_;
