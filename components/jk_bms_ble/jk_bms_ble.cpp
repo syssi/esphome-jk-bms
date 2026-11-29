@@ -1277,7 +1277,8 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // 168   2   0x00 0x00              User alarm 2
   ESP_LOGD(TAG, "User alarm 2: 0x%04X", jk_get_16bit(168 + offset));
 
-  // Published as entities on JK02_32S (see below); logged on JK02_24S, where their meaning is unconfirmed
+  // Published as entities on JK02_32S (see below). JK02_24S defines these fields as well but never reported a non-zero
+  // value so far, so they are only logged there
   if (frame_version != FRAME_VERSION_JK02_32S) {
     ESP_LOGD(TAG, "Discharge overcurrent protection release timer: %d", jk_get_16bit(170 + offset));
     ESP_LOGD(TAG, "Discharge short circuit protection release timer: %d", jk_get_16bit(172 + offset));
@@ -1285,9 +1286,7 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
     ESP_LOGD(TAG, "Charge short circuit protection release timer: %d", jk_get_16bit(176 + offset));
     ESP_LOGD(TAG, "Undervoltage protection release timer: %d", jk_get_16bit(178 + offset));
     ESP_LOGD(TAG, "Overvoltage protection release timer: %d", jk_get_16bit(180 + offset));
-    ESP_LOGD(TAG, "Time emergency: %d s", jk_get_16bit(186 + offset));
     ESP_LOGD(TAG, "Charger Plugged: %s", ONOFF((bool) data[213 + offset]));
-    ESP_LOGD(TAG, "PCL Module State: %s", ONOFF((bool) data[242 + offset]));
   }
 
   ESP_LOGD(TAG, "Temperature sensor presence bitmask: 0x%02X", data[182 + offset]);
