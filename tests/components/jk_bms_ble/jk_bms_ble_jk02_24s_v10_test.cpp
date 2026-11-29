@@ -177,4 +177,17 @@ TEST(JkBmsV10CellInfoTest, WireResistanceWarningsNotPublished) {
   EXPECT_FALSE(wire_warnings.has_state());
 }
 
+// Charger plugged, PCL module and LCD buzzer alarm are only decoded from JK02_32S frames.
+TEST(JkBmsV10CellInfoTest, NoChargerPclModuleOrLcdBuzzerAlarm) {
+  TestableJkBmsBle bms;
+  binary_sensor::BinarySensor charger_plugged, pcl_module, lcd_buzzer_alarm;
+  bms.set_charger_plugged_binary_sensor(&charger_plugged);
+  bms.set_pcl_module_binary_sensor(&pcl_module);
+  bms.set_lcd_buzzer_alarm_binary_sensor(&lcd_buzzer_alarm);
+  bms.decode_jk02_cell_info_(CELL_INFO_JK02_24S_V10);
+  EXPECT_FALSE(charger_plugged.has_state());
+  EXPECT_FALSE(pcl_module.has_state());
+  EXPECT_FALSE(lcd_buzzer_alarm.has_state());
+}
+
 }  // namespace esphome::jk_bms_ble::testing

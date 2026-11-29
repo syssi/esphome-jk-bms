@@ -82,6 +82,12 @@ binary_sensor:
       name: "dry contact 1"
     dry_contact_2:
       name: "dry contact 2"
+    charger_plugged:
+      name: "charger plugged"
+    pcl_module:
+      name: "pcl module"
+    lcd_buzzer_alarm:
+      name: "lcd buzzer alarm"
 
 button:
   - platform: jk_bms_ble
