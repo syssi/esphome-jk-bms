@@ -1239,7 +1239,6 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   this->publish_state_(this->balancer_status_bitmask_sensor_, (data[140 + offset]));
   this->publish_state_(this->balancing_binary_sensor_, (data[140 + offset] != 0x00));
   this->publish_state_(this->balancer_status_text_sensor_, balancer_status_to_string(data[140 + offset]));
-  ESP_LOGD(TAG, "Balancing indicator (legacy): %s", YESNO(data[140 + offset] != 0x00));
 
   // 141   1   0x54                   State of charge in   1.0           %
   this->publish_state_(this->state_of_charge_sensor_, (float) data[141 + offset]);
@@ -1278,12 +1277,18 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // 168   2   0x00 0x00              User alarm 2
   ESP_LOGD(TAG, "User alarm 2: 0x%04X", jk_get_16bit(168 + offset));
 
-  ESP_LOGD(TAG, "Discharge overcurrent protection release timer: %d", jk_get_16bit(170 + offset));
-  ESP_LOGD(TAG, "Discharge short circuit protection release timer: %d", jk_get_16bit(172 + offset));
-  ESP_LOGD(TAG, "Charge overcurrent protection release timer: %d", jk_get_16bit(174 + offset));
-  ESP_LOGD(TAG, "Charge short circuit protection release timer: %d", jk_get_16bit(176 + offset));
-  ESP_LOGD(TAG, "Undervoltage protection release timer: %d", jk_get_16bit(178 + offset));
-  ESP_LOGD(TAG, "Overvoltage protection release timer: %d", jk_get_16bit(180 + offset));
+  // Published as entities on JK02_32S (see below). JK02_24S defines these fields as well but never reported a non-zero
+  // value so far, so they are only logged there
+  if (frame_version != FRAME_VERSION_JK02_32S) {
+    ESP_LOGD(TAG, "Discharge overcurrent protection release timer: %d", jk_get_16bit(170 + offset));
+    ESP_LOGD(TAG, "Discharge short circuit protection release timer: %d", jk_get_16bit(172 + offset));
+    ESP_LOGD(TAG, "Charge overcurrent protection release timer: %d", jk_get_16bit(174 + offset));
+    ESP_LOGD(TAG, "Charge short circuit protection release timer: %d", jk_get_16bit(176 + offset));
+    ESP_LOGD(TAG, "Undervoltage protection release timer: %d", jk_get_16bit(178 + offset));
+    ESP_LOGD(TAG, "Overvoltage protection release timer: %d", jk_get_16bit(180 + offset));
+    ESP_LOGD(TAG, "Charger Plugged: %s", ONOFF((bool) data[213 + offset]));
+  }
+
   ESP_LOGD(TAG, "Temperature sensor presence bitmask: 0x%02X", data[182 + offset]);
   // Bit set = sensor present (the official docs call it "absent", but real hardware shows the opposite)
   // Unused inputs report 1 as well, so bit3-5 don't indicate an installed sensor
@@ -1294,10 +1299,8 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // bit4: Temperature sensor 4
   // bit5: Temperature sensor 5
 
-  ESP_LOGD(TAG, "Heating: %s", ONOFF((bool) data[183 + offset]));
   this->publish_state_(this->heating_binary_sensor_, (bool) data[183 + offset]);
 
-  ESP_LOGD(TAG, "Time emergency: %d s", jk_get_16bit(186 + offset));
   ESP_LOGD(TAG, "Discharge current correction factor: %d", jk_get_16bit(188 + offset));
   ESP_LOGD(TAG, "Charging current sensor voltage: %.3f", jk_get_16bit(190 + offset) * 0.001f);
   ESP_LOGD(TAG, "Discharging current sensor voltage: %.3f", jk_get_16bit(192 + offset) * 0.001f);
@@ -1306,12 +1309,9 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
 
   // 202+32   2   0x30 0x14              Battery voltage       0.01         V
   ESP_LOGD(TAG, "Battery voltage: %.2f V", (float) jk_get_16bit(202 + offset) * 0.01f);
-  ESP_LOGD(TAG, "Heating current: %.3f A", (float) ((int16_t) jk_get_16bit(204 + offset)) * 0.001f);
   this->publish_state_(this->heating_current_sensor_, (float) ((int16_t) jk_get_16bit(204 + offset)) * 0.001f);
 
-  ESP_LOGD(TAG, "Charger Plugged: %s", ONOFF((bool) data[213 + offset]));
   this->publish_state_(this->smart_sleep_countdown_sensor_, (float) jk_get_32bit(238 + offset));
-  ESP_LOGD(TAG, "PCL Module State: %s", ONOFF((bool) data[242 + offset]));
 
   if (frame_version == FRAME_VERSION_JK02_32S) {
     // 249+32   1   0x02                   Switch status bitmask                        0x00: all off
@@ -1329,7 +1329,6 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
     this->publish_state_(this->pcl_module_binary_sensor_, (bool) data[242 + offset]);
 
     uint16_t raw_emergency_time_countdown = jk_get_16bit(186 + offset);
-    ESP_LOGI(TAG, "Emergency switch: %s", ONOFF(raw_emergency_time_countdown > 0));
     this->publish_state_(this->emergency_switch_, raw_emergency_time_countdown > 0);
     this->publish_state_(this->emergency_time_countdown_sensor_, (float) raw_emergency_time_countdown * 1.0f);
 
