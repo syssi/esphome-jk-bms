@@ -127,6 +127,23 @@ def test_number_without_jk04_register_is_rejected_on_jk04():
         )
 
 
+# JK02_24S uses register 0x01 for the cell recognition voltage and leaves 0x07-0x0A unused.
+@pytest.mark.parametrize(
+    "key",
+    [
+        number.CONF_SMART_SLEEP_VOLTAGE,
+        number.CONF_CELL_SOC100_VOLTAGE,
+        number.CONF_CELL_SOC0_VOLTAGE,
+        number.CONF_CELL_REQUEST_CHARGE_VOLTAGE,
+        number.CONF_CELL_REQUEST_FLOAT_VOLTAGE,
+    ],
+)
+def test_jk02_32s_numbers_are_rejected_on_jk02_24s(key):
+    with pytest.raises(cv.Invalid, match=f"number '{key}'.*supported: JK02_32S"):
+        _final_validate(number.FINAL_VALIDATE_SCHEMA, "JK02_24S", {key: {}})
+    _final_validate(number.FINAL_VALIDATE_SCHEMA, "JK02_32S", {key: {}})
+
+
 def test_selects_are_jk02_32s_only():
     with pytest.raises(cv.Invalid, match="supported: JK02_32S"):
         _final_validate(
@@ -279,7 +296,13 @@ def test_jk04_cell_info_sensors():
 
 
 @pytest.mark.parametrize(
-    "key", ["temperature_sensor_3", "device_address", "charge_status_id"]
+    "key",
+    [
+        "temperature_sensor_3",
+        "device_address",
+        "charge_status_id",
+        "smart_sleep_countdown",
+    ],
 )
 def test_jk02_32s_sensors_are_rejected_on_jk02_24s(key):
     with pytest.raises(cv.Invalid, match=f"sensor '{key}'.*supported: JK02_32S"):
