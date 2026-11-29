@@ -56,7 +56,6 @@ BUTTONS = {
     # Triggers the heating test (firmware >= V19.36), needs the heater of JK02_32S devices like the heating switch. The
     # BMS switches the heater off after 10 seconds.
     CONF_HEATING_TEST: [0x00, 0x00, 0x6D, VERIFY_NONE],
-    # Sets the BMS clock (JkSyncTimeButton, the hub builds the frame). JK02_24S devices have no clock.
     CONF_SYNC_TIME: [0x00, 0x00, 0x6C, VERIFY_NONE],
 }
 check_write_table(BUTTONS, ("jk04", "jk02_24s", "jk02_32s", "verify"))
