@@ -2192,10 +2192,10 @@ void JkBmsBle::decode_device_info_(const std::vector<uint8_t> &data) {
   uint8_t unsupported[SUPPORTED_COMMANDS_BITMASK_SIZE];
   if (!this->unsupported_write_commands_checked_ &&
       unsupported_write_commands(this->write_commands_, data.data() + 150, unsupported)) {
+    ESP_LOGW(TAG, "  Unsupported commands of configured entities (writing them may fail):");
     for (size_t command = 0; command < SUPPORTED_COMMANDS_BITMASK_SIZE * 8; command++) {
       if (check_bit_(unsupported[command / 8], 1 << (command % 8))) {
-        ESP_LOGW(TAG, "The BMS reports command 0x%02X (%s) as unsupported, writing it may fail", (unsigned) command,
-                 command_name(command));
+        ESP_LOGW(TAG, "   - 0x%02X: %s", (unsigned) command, command_name(command));
       }
     }
   }
