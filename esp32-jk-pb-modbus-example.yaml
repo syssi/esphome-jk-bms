@@ -28,7 +28,7 @@ substitutions:
   tx_pin: GPIO16
   rx_pin: GPIO17
   flow_control_pin: GPIO12      # Uncomment `flow_control_pin` in modbus section if needed
-  device_addr: "1"    # NOTE: On change also update the first byte in `switch` custom_command and write_lambda
+  device_addr: "1"    # Match the address set by the battery DIP switches (1-15).
   modbus_controller_update_interval: "15s"
 
 esphome:
