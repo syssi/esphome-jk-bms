@@ -111,10 +111,10 @@ CONFIG_SCHEMA = JK_BMS_BLE_COMPONENT_SCHEMA.extend(
 BUTTON_PROTOCOL_SUPPORT = validate_protocol_support("button", BUTTONS)
 
 
-def _final_validate(config):
+def _final_validate(config) -> None:
     BUTTON_PROTOCOL_SUPPORT(config)
     if CONF_SYNC_TIME not in config:
-        return config
+        return
 
     hub_id = config[CONF_JK_BMS_BLE_ID]
     for hub in fv.full_config.get().get("jk_bms_ble", []):
@@ -123,8 +123,6 @@ def _final_validate(config):
                 f"The '{CONF_SYNC_TIME}' button requires 'time_id' to be set on jk_bms_ble '{hub_id}'",
                 path=[CONF_SYNC_TIME],
             )
-
-    return config
 
 
 FINAL_VALIDATE_SCHEMA = _final_validate
