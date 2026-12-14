@@ -20,8 +20,11 @@ env:
   PYUPGRADE_TARGET: "--py312-plus"
 
 concurrency:
+  # A new push to a pull request cancels its outdated run. Every other run (a commit merged into main) has a group
+  # of its own: GitHub keeps only one pending run per group, so a shared group would drop the runs of commits merged
+  # in a row.
   # yamllint disable-line rule:line-length
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
