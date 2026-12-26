@@ -207,6 +207,9 @@ int main(int argc, char **argv) {
   u[0].charging.write_state(false); run(4000);
   check("charging OFF on BMS 1 leaves BMS 2 charging (broadcast on)", bms[1].settings[118] == 0 && bms[2].settings[118] == 1);
 
+  writes.clear(); hub.handle_bms2sniffer_switch_or_number_uint32_event(1, 0x10, 0x007C, 271000); run(4000);
+  check("battery capacity: only in its BMS (broadcast on)", writes.size() == 1 && last32(0) == 271000);
+
   writes.clear(); u[0].bulk.call(3.35f); run(4000);
   check("3.35 V written as 3350 mV to both BMS", writes.size() == 2 && last32(0) == 3350 && last32(1) == 3350);
 

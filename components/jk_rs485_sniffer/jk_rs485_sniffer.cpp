@@ -174,11 +174,12 @@ void JkRS485Sniffer::handle_bms2sniffer_switch_or_number_uint32_event(std::uint8
   }
 
   // The charging (0x1070) and discharging (0x1074) switches are never broadcast: with
-  // batteries in parallel, one click would cut the whole bank.
+  // batteries in parallel, one click would cut the whole bank. Neither is the battery
+  // capacity (0x107C): it belongs to each pack, and a copy would spoil the SoC of the others.
   const bool never_broadcast =
-      third_element_of_frame == 0x10 && (register_address == 0x0070 || register_address == 0x0074);
+      third_element_of_frame == 0x10 && (register_address == 0x0070 || register_address == 0x0074 || register_address == 0x007C);
   if (this->broadcast_changes_to_all_bms_ && never_broadcast) {
-    ESP_LOGI(TAG, "Charging/discharging switch written to address 0x%02X only, not broadcast", slave_address);
+    ESP_LOGI(TAG, "Setting 0x%04X written to address 0x%02X only, not broadcast", 0x1000 + register_address, slave_address);
   }
 
   if (this->broadcast_changes_to_all_bms_ && !never_broadcast){

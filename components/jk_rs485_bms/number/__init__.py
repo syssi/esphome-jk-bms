@@ -550,7 +550,7 @@ CONFIG_SCHEMA = JK_RS485_BMS_COMPONENT_SCHEMA.extend(
                 cv.Optional(CONF_UNIT_OF_MEASUREMENT, default=UNIT_HOURS): cv.string_strict,
                 cv.Optional(CONF_ICON, default=ICON_EMPTY): cv.icon,             
                 cv.Optional(CONF_MIN_VALUE, default=0): cv.float_,
-                cv.Optional(CONF_MAX_VALUE, default=255): cv.float_,
+                cv.Optional(CONF_MAX_VALUE, default=25.5): cv.float_,  # one byte, 0.1 h
                 cv.Optional(CONF_STEP, default=0.1): cv.float_,
             }
         ), 
@@ -559,7 +559,7 @@ CONFIG_SCHEMA = JK_RS485_BMS_COMPONENT_SCHEMA.extend(
                 cv.Optional(CONF_UNIT_OF_MEASUREMENT, default=UNIT_HOURS): cv.string_strict,
                 cv.Optional(CONF_ICON, default=ICON_EMPTY): cv.icon,             
                 cv.Optional(CONF_MIN_VALUE, default=0): cv.float_,
-                cv.Optional(CONF_MAX_VALUE, default=255): cv.float_,
+                cv.Optional(CONF_MAX_VALUE, default=25.5): cv.float_,  # one byte, 0.1 h
                 cv.Optional(CONF_STEP, default=0.1): cv.float_,
             }
         ),         
