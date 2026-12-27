@@ -60,7 +60,7 @@ struct Unit {
   JkRS485Bms dev{};
   binary_sensor::BinarySensor online, alarm, cellovp, dchocp, dchmos;
   sensor::Sensor cell, res, mask, soh, soc, active, temp, min_nr, max_nr;
-  JkRS485BmsNumber cells, bulk, scp, precharge, rcv, rfv;
+  JkRS485BmsNumber cells, bulk, scp, precharge, rcv, rfv, uvp, soc0, chg_ot, capacity;
   JkRS485BmsSwitch charging, heating, display;
 };
 template<typename T> void wire(T &e, JkRS485Bms &d, uint16_t reg, uint8_t hi, uint8_t len) {
@@ -105,6 +105,10 @@ int main(int argc, char **argv) {
     wire(x.precharge, d, 0x010C, 0x11, 4); x.precharge.set_factor(f_pre); d.set_precharging_time_from_discharge_number(&x.precharge);
     wire(x.rcv, d, 0x0104, 0x15, 2); d.set_cell_request_charge_voltage_time_number(&x.rcv);
     wire(x.rfv, d, 0x0104, 0x15, 2); d.set_cell_request_float_voltage_time_number(&x.rfv);
+    wire(x.uvp, d, 0x0004, 0x10, 4); x.uvp.set_factor(3); d.set_cell_undervoltage_protection_number(&x.uvp);
+    wire(x.soc0, d, 0x001C, 0x10, 4); x.soc0.set_factor(3); d.set_cell_soc0_voltage_number(&x.soc0);
+    wire(x.chg_ot, d, 0x004C, 0x10, 4); x.chg_ot.set_factor(1); d.set_charging_overtemperature_protection_number(&x.chg_ot);
+    wire(x.capacity, d, 0x007C, 0x10, 4); x.capacity.set_factor(3); x.capacity.set_allow_write(false); d.set_battery_capacity_total_settings_number(&x.capacity);
     wire(x.charging, d, 0x0070, 0x10, 4); d.set_charging_switch(&x.charging);
     wire(x.heating, d, 0x0014, 0x11, 2); d.set_heating_switch(&x.heating);
     wire(x.display, d, 0x0014, 0x11, 2); d.set_display_always_on_switch(&x.display);
@@ -367,5 +371,38 @@ int main(int argc, char **argv) {
     check("adapter with echo: same polling, writes applied once, both online", with >= without - 2 && writes.size() == 2 &&
           value(1, 38) == 3370 && u[0].online.state && u[1].online.state);
     echo = false; }
+  // Settings that have an order
+  const auto set = [&](int b, int reg, int32_t v) { put32(bms[b].settings, 6 + reg, (uint32_t) v); };
+  for (int b : {1, 2}) {
+    set(b, 0x28, 2500); set(b, 0x04, 2600); set(b, 0x08, 2650); set(b, 0x1C, 2640); set(b, 0x24, 3349); set(b, 0x18, 3445);
+    set(b, 0x20, 3450); set(b, 0x10, 3444); set(b, 0x0C, 3610); set(b, 0x4C, 500); set(b, 0x50, 450); set(b, 0x7C, 304000);
+  }
+  run(25000);
+  const auto refused = [&](JkRS485BmsNumber &n, float v) {
+    writes.clear(); const float shown = n.state; const uint32_t f = hub.get_writes_failed(); n.call(v); run(4000);
+    return writes.empty() && n.state == shown && hub.get_writes_failed() == f + 1; };
+  const auto written = [&](JkRS485BmsNumber &n, float v, size_t count) { writes.clear(); n.call(v); run(4000); return writes.size() == count; };
+  check("SOC 0% voltage below the undervoltage protection: refused, with the reason", refused(u[0].soc0, 2.55f) &&
+        hub.get_last_failed_write().find("SOC 0% voltage below the undervoltage protection") != std::string::npos);
+  printf("      %s\n", hub.get_last_failed_write().c_str());
+  check("undervoltage protection above the SOC 0% voltage: refused", refused(u[0].uvp, 2.645f));
+  check("charge voltage at the overvoltage protection: refused", refused(u[0].bulk, 3.61f));
+  check("overtemperature protection at its recovery: refused", refused(u[0].chg_ot, 45));
+  check("the right ones are written", written(u[0].soc0, 2.60f, 1) && written(u[0].soc0, 2.62f, 1) && written(u[0].chg_ot, 48, 1));
+  writes.clear(); u[0].soc0.call(2.58f); u[0].uvp.call(2.55f); u[0].soc0.call(2.58f); run(6000);
+  check("two in a row: the one still on its way counts", writes.size() == 2 && value(1, 6 + 0x04) == 2550 && value(1, 6 + 0x1C) == 2580);
+  set(1, 0x04, 2800); run(25000);
+  check("a BMS already wrong: better values are written, worse ones are not", refused(u[0].soc0, 2.50f) && written(u[0].soc0, 2.70f, 1) && written(u[0].uvp, 2.60f, 1));
+  hub.set_broadcast_changes_to_all_bms(true); set(2, 0x04, 2700); set(2, 0x1C, 2710); run(25000);
+  writes.clear(); u[0].soc0.call(2.65f); run(6000);
+  check("broadcast: not to the BMS where it is wrong", writes.size() == 1 && value(1, 6 + 0x1C) == 2650 && value(2, 6 + 0x1C) == 2710 &&
+        hub.get_last_failed_write().find("BMS 2") == 0);
+  hub.set_broadcast_changes_to_all_bms(false);
+  u[0].dev.set_check_settings(false);
+  check("check_settings: false, everything is written", written(u[0].soc0, 2.50f, 1));
+  u[0].dev.set_check_settings(true);
+  check("battery capacity: read only", refused(u[0].capacity, 283));
+  u[0].capacity.set_allow_write(true);
+  check("battery capacity with allow_write: written", written(u[0].capacity, 283, 1));
   return failures;
 }

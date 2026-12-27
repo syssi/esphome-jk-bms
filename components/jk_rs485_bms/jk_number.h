@@ -22,6 +22,7 @@ class JkRS485BmsNumber : public number::Number, public Component {
   void set_data_length(uint8_t data_length) { this->data_length_ = data_length; };
   void set_factor(float factor) { this->factor_ = factor; };
   void set_type(uint8_t type) { this->type_ = type; };
+  void set_allow_write(bool allow_write) { this->allow_write_ = allow_write; };
   void dump_config() override;
   void loop() override {}
   float get_setup_priority() const override { return setup_priority::DATA; }
@@ -39,6 +40,7 @@ class JkRS485BmsNumber : public number::Number, public Component {
   uint8_t data_length_{0};
   float factor_{1000.0f};
   uint8_t type_{0};
+  bool allow_write_{true};
 
 
 };

@@ -276,6 +276,64 @@ bool JkRS485Bms::accepts_write(std::uint16_t register_address, std::uint8_t thir
   return false;
 }
 
+void JkRS485Bms::write_rejected(uint16_t register_address, uint8_t third_element_of_frame, const char *reason) {
+  if (this->parent_ != nullptr)
+    this->parent_->write_failed(this->address_, third_element_of_frame, register_address, reason);
+}
+
+// Settings that only make sense in one order. In the wrong one the BMS cuts off without a warning,
+// or a protection never ends.
+struct SettingOrder {
+  uint8_t low;
+  uint8_t high;
+  bool can_be_equal;
+  const char *rule;
+};
+static const SettingOrder SETTING_ORDER[] = {
+    {0x28, 0x04, true, "power off voltage above the undervoltage protection"},
+    {0x04, 0x08, false, "undervoltage protection not below its recovery"},
+    {0x04, 0x1C, true, "SOC 0% voltage below the undervoltage protection"},
+    {0x1C, 0x18, false, "SOC 0% voltage not below the SOC 100% voltage"},
+    {0x18, 0x0C, false, "SOC 100% voltage not below the overvoltage protection"},
+    {0x20, 0x0C, false, "request charge voltage not below the overvoltage protection"},
+    {0x24, 0x20, true, "request float voltage above the request charge voltage"},
+    {0x10, 0x0C, false, "overvoltage protection recovery not below the protection"},
+    {0x50, 0x4C, false, "charging overtemperature recovery not below the protection"},
+    {0x58, 0x54, false, "discharging overtemperature recovery not below the protection"},
+    {0x5C, 0x60, false, "charging low temperature protection not below its recovery"},
+    {0x68, 0x64, false, "MOS overtemperature recovery not below the protection"},
+};
+
+bool JkRS485Bms::accepts_setting(uint8_t third_element_of_frame, uint16_t register_address, int32_t value) {
+  if (!this->check_settings_ || !this->settings_ok_ || this->parent_ == nullptr || third_element_of_frame != 0x10)
+    return true;
+  // A write still on its way counts: several settings are usually changed one after another
+  const auto setting = [&](uint8_t address) {
+    int32_t current = this->settings_raw_[address / 4];
+    this->parent_->get_pending_int32(this->address_, 0x10, address, &current);
+    return current;
+  };
+  for (const auto &order : SETTING_ORDER) {
+    if (register_address != order.low && register_address != order.high)
+      continue;
+    const int32_t before = setting(register_address);
+    const int32_t other = setting(register_address == order.low ? order.high : order.low);
+    const bool voltage = order.low < 0x4C;
+    if (voltage && other == 0)
+      continue;  // not used by this BMS
+    const auto excess = [&](int32_t changed) {
+      const int32_t difference = register_address == order.low ? changed - other : other - changed;
+      return difference + (order.can_be_equal ? 0 : 1);
+    };
+    // A BMS that is already wrong can be corrected step by step
+    if (excess(value) > 0 && excess(value) >= excess(before)) {
+      this->write_rejected(register_address, third_element_of_frame, order.rule);
+      return false;
+    }
+  }
+  return true;
+}
+
 // Registers 0x1114 (10 switches) and 0x1504 (2 times) are rewritten as a whole. Start from the
 // value of this BMS and change only the bits in mask. A write still on its way counts as its
 // value: the last settings frame may be older than it.
@@ -1001,6 +1059,11 @@ void JkRS485Bms::decode_jk02_settings_(const std::vector<uint8_t> &data) {
     return;
   }
   this->settings_cell_count_ = frame_cells;
+  for (size_t i = 0; i < 34; i++) {
+    const uint8_t *raw = &data[6 + i * 4];
+    this->settings_raw_[i] = (int32_t) ((uint32_t) raw[0] | ((uint32_t) raw[1] << 8) | ((uint32_t) raw[2] << 16) |
+                                        ((uint32_t) raw[3] << 24));
+  }
 
   ESP_LOGI(TAG, "Decoding settings  frame.... [ADDRESS: %02X] %d bytes received", this->address_, data.size());
   //ESP_LOGVV(TAG, "  %s", jk_hex_dump(&data.front(), 160).c_str());

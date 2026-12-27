@@ -173,6 +173,29 @@ jk_rs485_bms:
 | Option | Default | Range | Meaning |
 |---|---|---|---|
 | `offline_timeout` | from `update_interval`, 30 s or more | 10 to 120 s | Time without valid data until the BMS counts as offline and its values become unknown |
+| `check_settings` | `true` | | Refuse the settings in a wrong order, see below |
+
+### Settings that are refused
+
+Some settings only make sense in one order. In the wrong one the BMS can cut off without a warning. A change like that is not sent, the entity keeps its value, and the reason is in the log and in `get_last_failed_write()`:
+
+- power off voltage ≤ undervoltage protection < its recovery
+- undervoltage protection ≤ SOC 0% voltage < SOC 100% voltage < overvoltage protection
+- request float voltage ≤ request charge voltage < overvoltage protection
+- overvoltage protection recovery < overvoltage protection
+- temperatures: each recovery on the safe side of its protection
+
+To change several of them, start with the one that leaves room for the rest. If a BMS already has a wrong order, it can be corrected step by step. In a broadcast each BMS is checked with its own settings.
+
+**The battery capacity is read only.** On two JK-PB (hw 14A, sw 14.26), a change set the cycle counters to zero and the SoC was wrong until the next full charge. To change it anyway:
+
+```yaml
+number:
+  - platform: jk_rs485_bms
+    battery_capacity_total_settings:
+      name: "battery capacity"
+      allow_write: true
+```
 
 ### Faster readings
 

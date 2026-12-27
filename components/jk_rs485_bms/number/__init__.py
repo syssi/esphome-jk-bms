@@ -83,6 +83,7 @@ CONF_MOS_OVERTEMPERATURE_PROTECTION_RECOVERY = "mos_overtemperature_protection_r
 
 CONF_CELL_COUNT_SETTINGS = "cell_count_settings"
 CONF_BATTERY_CAPACITY_TOTAL_SETTINGS = "battery_capacity_total_settings"
+CONF_ALLOW_WRITE = "allow_write"
 CONF_PRECHARGING_TIME_FROM_DISCHARGE = "precharging_time_from_discharge";
 
 CONF_CELL_REQUEST_CHARGE_VOLTAGE_TIME = "cell_request_charge_voltage_time"
@@ -530,7 +531,9 @@ CONFIG_SCHEMA = JK_RS485_BMS_COMPONENT_SCHEMA.extend(
         cv.Optional(CONF_BATTERY_CAPACITY_TOTAL_SETTINGS): JK_RS485_NUMBER_SCHEMA.extend(
             {
                 cv.Optional(CONF_UNIT_OF_MEASUREMENT, default=UNIT_AMPERE_HOURS): cv.string_strict,
-                cv.Optional(CONF_ICON, default=ICON_BATTERY_CAPACITY_TOTAL_SETTING): cv.icon,             
+                cv.Optional(CONF_ICON, default=ICON_BATTERY_CAPACITY_TOTAL_SETTING): cv.icon,
+                # A change sets the cycle counters of the BMS to zero, and its SoC is wrong until a full charge
+                cv.Optional(CONF_ALLOW_WRITE, default=False): cv.boolean,
                 cv.Optional(CONF_MIN_VALUE, default=0): cv.float_,
                 cv.Optional(CONF_MAX_VALUE, default=3000): cv.float_,
                 cv.Optional(CONF_STEP, default=0.001): cv.float_,
@@ -615,6 +618,8 @@ async def to_code(config):
             cg.add(var.set_data_length(param_config[2]))
             cg.add(var.set_factor(param_config[3]))
             cg.add(var.set_type(param_config[4]))
+            if CONF_ALLOW_WRITE in conf:
+                cg.add(var.set_allow_write(conf[CONF_ALLOW_WRITE]))
 
             #[0x0000, 0x10,   0x04,  3,  0],
 

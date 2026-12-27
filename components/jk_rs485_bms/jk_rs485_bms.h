@@ -69,6 +69,9 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
 
   void trigger_bms2sniffer_switch16_event(std::uint16_t register_address, std::uint8_t third_element_of_frame, const JkRS485BmsSwitch *changed, bool state);
   void trigger_bms2sniffer_number16_event(std::uint16_t register_address, std::uint8_t third_element_of_frame, const JkRS485BmsNumber *changed, float value);
+  bool accepts_setting(uint8_t third_element_of_frame, uint16_t register_address, int32_t value) override;
+  void write_rejected(uint16_t register_address, uint8_t third_element_of_frame, const char *reason);
+  void set_check_settings(bool check_settings) { this->check_settings_ = check_settings; }
   void on_broadcast_uint16(uint8_t third_element_of_frame, uint16_t register_address, uint16_t value, uint16_t mask) override;
   
   void trigger_bms2sniffer_switch_or_number_uint32_event(std::uint16_t register_address,std::uint8_t third_element_of_frame, std::uint32_t value);
@@ -717,6 +720,8 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   bool offline_published_{false};
   bool online_{false};  // last reported state, for the log
   bool settings_ok_{false};
+  bool check_settings_{true};
+  int32_t settings_raw_[34]{};  // registers 0x1000 to 0x1084 as last read from the BMS
   bool cellinfo_ok_{false};
   bool voltage_ok_{false};
   bool soc_ok_{false};

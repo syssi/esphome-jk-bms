@@ -185,7 +185,8 @@ void JkRS485Sniffer::handle_bms2sniffer_switch_or_number_uint32_event(std::uint8
   if (this->broadcast_changes_to_all_bms_ && !never_broadcast){
     for (uint8_t j = 1; j < 16; ++j) {
         if (rs485_network_node[j].available && slave_address!=j) {
-            send_command_switch_or_number_to_slave_uint32(j,third_element_of_frame,register_address,value);
+            if (this->device_accepts_(j, third_element_of_frame, register_address, (int32_t) value))
+              send_command_switch_or_number_to_slave_uint32(j,third_element_of_frame,register_address,value);
         }
     }
     this->report_broadcast_misses_(slave_address, third_element_of_frame, register_address);
@@ -218,7 +219,8 @@ void JkRS485Sniffer::handle_bms2sniffer_switch_or_number_int32_event(std::uint8_
   if (this->broadcast_changes_to_all_bms_==true){
     for (uint8_t j = 1; j < 16; ++j) {
         if (rs485_network_node[j].available && slave_address!=j) {
-            send_command_switch_or_number_to_slave_int32(j,third_element_of_frame,register_address,value);
+            if (this->device_accepts_(j, third_element_of_frame, register_address, value))
+              send_command_switch_or_number_to_slave_int32(j,third_element_of_frame,register_address,value);
         }
     }
     this->report_broadcast_misses_(slave_address, third_element_of_frame, register_address);
@@ -254,6 +256,16 @@ void JkRS485Sniffer::handle_bms2sniffer_switch_or_number_uint16_event(std::uint8
   }
 }
 
+// The other BMSs can have other settings: a value that is right for one may not be for the rest
+bool JkRS485Sniffer::device_accepts_(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address,
+                                     int32_t value) {
+  for (auto *device : this->devices_) {
+    if (device->get_address() == address)
+      return device->accepts_setting(third_element_of_frame, register_address, value);
+  }
+  return true;
+}
+
 // A broadcast change does not reach the configured BMSs that are not connected
 void JkRS485Sniffer::report_broadcast_misses_(uint8_t origin, uint8_t third_element_of_frame,
                                               uint16_t register_address) {
@@ -267,7 +279,7 @@ void JkRS485Sniffer::report_broadcast_misses_(uint8_t origin, uint8_t third_elem
 
 void JkRS485Sniffer::write_failed(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address,
                                   const char *reason) {
-  char text[80];
+  char text[140];
   snprintf(text, sizeof(text), "BMS %u, register 0x%02X%02X: %s", (unsigned) address,
            (unsigned) third_element_of_frame, (unsigned) (register_address & 0xFF), reason);
   this->writes_failed_++;
@@ -282,6 +294,20 @@ bool JkRS485Sniffer::get_pending_uint16(uint8_t address, uint8_t third_element_o
     if (!same_register_(write, wanted, address) || write.frame[6] != 2)
       return false;
     *value = (uint16_t(write.frame[7]) << 8) | write.frame[8];
+    return true;
+  };
+  return std::any_of(this->write_queue_.begin(), this->write_queue_.end(), matches) ||
+         std::any_of(this->unverified_writes_.begin(), this->unverified_writes_.end(), matches);
+}
+
+bool JkRS485Sniffer::get_pending_int32(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address,
+                                       int32_t *value) const {
+  const uint8_t wanted[4] = {address, 0x10, third_element_of_frame, (uint8_t) (register_address & 0xFF)};
+  const auto matches = [&](const PendingWrite &write) {
+    if (!same_register_(write, wanted, address) || write.frame[6] != 4)
+      return false;
+    *value = (int32_t) ((uint32_t(write.frame[7]) << 24) | (uint32_t(write.frame[8]) << 16) |
+                        (uint32_t(write.frame[9]) << 8) | write.frame[10]);
     return true;
   };
   return std::any_of(this->write_queue_.begin(), this->write_queue_.end(), matches) ||

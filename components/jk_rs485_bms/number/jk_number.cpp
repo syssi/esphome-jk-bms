@@ -19,6 +19,15 @@ void JkRS485BmsNumber::control(float value) {
   if (!this->parent_->accepts_write(this->register_address_, this->third_element_of_frame_))
     return;
 
+  if (!this->allow_write_) {
+    this->parent_->write_rejected(this->register_address_, this->third_element_of_frame_, "read only, see allow_write");
+    return;
+  }
+  if (this->data_length_ == 4 &&
+      !this->parent_->accepts_setting(this->third_element_of_frame_, this->register_address_,
+                                      (int32_t) std::lround(value * std::pow(10, this->factor_))))
+    return;
+
   this->publish_state(value);
   //this->parent_->write_register(this->register_address_, payload, sizeof(payload))
   if (this->type_==0){

@@ -11,6 +11,7 @@ MULTI_CONF = True
 
 CONF_JK_RS485_BMS_ID = "jk_rs485_bms_id"
 CONF_OFFLINE_TIMEOUT = "offline_timeout"
+CONF_CHECK_SETTINGS = "check_settings"
 CONF_RS485_ADDRESS = "rs485_address"
 
 jk_rs485_bms_ns = cg.esphome_ns.namespace("jk_rs485_bms")
@@ -21,6 +22,8 @@ CONFIG_SCHEMA = (
         {
             cv.GenerateID(): cv.declare_id(JkRS485Bms),
             cv.Required(CONF_RS485_ADDRESS): cv.int_range(min=0x00, max=0x0F),
+            # Reject settings in a wrong order, such as a SOC 0% voltage below the undervoltage protection
+            cv.Optional(CONF_CHECK_SETTINGS, default=True): cv.boolean,
             # Time without valid cell info to report the BMS as offline
             # (default: 10 times update_interval, at least 30 s)
             cv.Optional(CONF_OFFLINE_TIMEOUT): cv.All(
@@ -44,6 +47,7 @@ async def to_code(config):
     await cg.register_component(var, config)                              #registro de var y su config
     await jk_rs485_sniffer.register_jk_rs485_bms_device(var, config)      #registro de SNIFFER_DEVICE
     cg.add(var.set_address(config[CONF_RS485_ADDRESS]))                   #JK_RS485_BMS --> address
+    cg.add(var.set_check_settings(config[CONF_CHECK_SETTINGS]))
     if CONF_OFFLINE_TIMEOUT in config:
         cg.add(var.set_offline_timeout(config[CONF_OFFLINE_TIMEOUT]))
     hub = await cg.get_variable(config[CONF_JK_RS485_SNIFFER_ID])

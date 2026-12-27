@@ -106,6 +106,9 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   // Value of a 16-bit write to this register still waiting or not verified yet
   bool get_pending_uint16(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address,
                           uint16_t *value) const;
+  // The same for a 32-bit write
+  bool get_pending_int32(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address,
+                         int32_t *value) const;
   // Asks this BMS for its device info frame again, as soon as the bus allows it
   void request_device_info(uint8_t address) {
     if (address < 16)
@@ -193,6 +196,7 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   uint32_t writes_retried_{0};
   uint32_t writes_failed_{0};
   std::string last_failed_write_{"None"};
+  bool device_accepts_(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address, int32_t value);
   void report_broadcast_misses_(uint8_t origin, uint8_t third_element_of_frame, uint16_t register_address);
   static bool same_register_(const PendingWrite &write, const uint8_t *frame, uint8_t address);
   void verify_writes_(uint8_t address, uint8_t frame_type, const std::vector<uint8_t> &data);
@@ -254,6 +258,8 @@ class JkRS485SnifferDevice {
   // in mask change, the rest keep the values of this BMS.
   virtual void on_broadcast_uint16(uint8_t third_element_of_frame, uint16_t register_address, uint16_t value,
                                    uint16_t mask) {}
+  // False (and logged) if this value is not coherent with the other settings of this BMS
+  virtual bool accepts_setting(uint8_t third_element_of_frame, uint16_t register_address, int32_t value) { return true; }
 
  protected:
   friend JkRS485Sniffer;
