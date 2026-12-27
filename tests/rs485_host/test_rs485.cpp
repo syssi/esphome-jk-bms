@@ -404,5 +404,56 @@ int main(int argc, char **argv) {
   check("battery capacity: read only", refused(u[0].capacity, 283));
   u[0].capacity.set_allow_write(true);
   check("battery capacity with allow_write: written", written(u[0].capacity, 283, 1));
+
+  // Extra resistance per cell: synthetic bank, cell 3 with +0.30 mOhm, cell 5 less charged (-12 mV)
+  {
+    CellExtraResistance e;
+    float v[16], drift = 0;
+    uint32_t t = 0, first = 0;
+    const auto feed = [&](int seconds, float bad, float base = 3.30f) {
+      for (int s = 0; s < seconds; s++, t += 1000) {
+        const float amps = (t / 600000) % 2 ? -40.0f : 15.0f;
+        drift += 1e-7f;  // cell 8 drifts slowly, 0.36 mV/h
+        for (int c = 0; c < 16; c++)
+          v[c] = base + amps * 0.0002f + (c == 2 ? amps * bad : 0) - (c == 4 ? 0.012f : 0) + (c == 7 ? drift : 0);
+        for (auto &x : v) x = roundf(x * 1000) / 1000;
+        e.update(t, v, 16, amps);
+        if (!first && e.ready()) first = t;
+      }
+    };
+    feed(60, 0.0003f);
+    check("extra resistance: nothing is shown without enough data", std::isnan(e.milliohm(2)));
+    feed(4 * 3600, 0.0003f);
+    printf("      after %u min: cell 3 %.2f, cell 5 %.2f, cell 8 %.2f\n", first / 60000, e.milliohm(2), e.milliohm(4), e.milliohm(7));
+    check("extra resistance: the bad connection is measured", std::fabs(e.milliohm(2) - 0.30f) < 0.05f);
+    check("extra resistance: a cell less charged is not a bad connection", std::fabs(e.milliohm(4)) < 0.05f && std::fabs(e.milliohm(7)) < 0.05f);
+    const float before = e.milliohm(2);
+    feed(3600, 0.0030f, 3.45f);
+    check("extra resistance: nearly full, it is not measured", e.milliohm(2) == before);
+    feed(12 * 3600, 0.0f);
+    check("extra resistance: a repair is noticed", e.milliohm(2) < 0.05f);
+    v[3] = NAN;
+    check("extra resistance: a cell without voltage is not used", !e.update(t, v, 16, 50) && !e.update(t + 1000, v, 2, 50));
+  }
+  // The same through the frames of the BMS
+  {
+    auto &b = bms[2];
+    b.alive = true;
+    static sensor::Sensor extra3, extra_max, extra_nr;
+    u[1].dev.set_cell_extra_resistance_sensor(2, &extra3);
+    u[1].dev.set_cell_extra_resistance_max_sensor(&extra_max);
+    u[1].dev.set_cell_extra_resistance_max_cell_number_sensor(&extra_nr);
+    const auto amps = [&](int a) {
+      put32(b.cells, 126 + 32, uint32_t(a * 1000));
+      for (int c = 0; c < 16; c++) { const int mv = 3300 + (c == 2 ? a / 2 : 0); b.cells[6 + 2 * c] = mv; b.cells[7 + 2 * c] = mv >> 8; }
+    };
+    for (int i = 0; i < 12; i++) { amps(i % 2 ? -60 : 40); run(120000); }
+    printf("      cell %.0f: %.2f mOhm\n", extra_nr.state, extra_max.state);
+    check("extra resistance: published with the number of the cell", extra_nr.state == 3 && std::fabs(extra3.state - 0.5f) < 0.05f && extra_max.state == extra3.state);
+    b.alive = false; run(120000);
+    check("extra resistance: unknown while the BMS is offline", std::isnan(extra3.state) && std::isnan(extra_max.state) && std::isnan(extra_nr.state));
+    b.alive = true; run(120000);
+    check("extra resistance: back with the BMS, without measuring again", std::fabs(extra3.state - 0.5f) < 0.1f);
+  }
   return failures;
 }

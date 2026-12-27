@@ -215,6 +215,28 @@ This was measured with 2 BMSs (hw 14A, sw 14.26) and an ESP32-S3: a reading ever
 
 Reading faster also means more data for Home Assistant to store. A `throttle_average` filter on the sensors that change all the time helps. Keep it shorter than `offline_timeout`.
 
+### Is a cell badly connected?
+
+`cell_resistance_XX` comes from the BMS and is the resistance of the thin balance wires. It says nothing about the busbars. `cell_extra_resistance_XX` does: it is how much more resistance each cell shows than the median cell of the bank, in mΩ, worked out from how the voltages move when the current changes.
+
+```yaml
+sensor:
+  - platform: jk_rs485_bms
+    jk_rs485_bms_id: bms1
+    cell_extra_resistance_01:
+      name: "Cell extra resistance 01"
+    # ... up to 32
+    cell_extra_resistance_max:
+      name: "Cell extra resistance max"
+    cell_extra_resistance_max_cell_number:
+      name: "Cell extra resistance max cell number"
+```
+
+- The first value takes about an hour of normal use, with a current that changes. It starts again when the ESP restarts.
+- It is only measured with the median cell between 3.15 and 3.40 V and the balancer idle.
+- Expect about ±0.05 mΩ. Negative values are normal: that cell is better than the median one.
+- A cell clearly above the others has either a worse connection or more internal resistance. Check the nut, the busbar and the terminal, with the battery disconnected, and see whether the value goes down.
+
 ### Is the bus healthy?
 
 These counters start at 0 when the ESP starts. Damaged answers or unanswered requests that keep growing point to the cable, the A/B polarity, the GND or times that are too short.

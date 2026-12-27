@@ -481,6 +481,40 @@ void JkRS485Bms::on_jk_rs485_sniffer_data(const uint8_t &origin_address, const u
   }
 }
 
+void JkRS485Bms::update_cell_extra_resistance_(const std::vector<uint8_t> &data, uint8_t offset, uint8_t cells) {
+  float voltages[32];
+  for (uint8_t i = 0; i < cells; i++) {
+    voltages[i] = uint16_to_float(&data[i * 2 + 6]) * 0.001f;
+    if (voltages[i] <= 0)  // a cell missing in between: the others cannot be told apart
+      cells = 0;
+  }
+  const uint32_t now = millis();
+  if (data[140 + offset] != 0) {  // the balancer moves the voltages of two cells
+    this->cell_extra_resistance_.pause();
+  } else {
+    this->cell_extra_resistance_.update(now, voltages, cells, int32_to_float(&data[126 + offset]) * 0.001f);
+  }
+  if (this->cell_extra_resistance_.ready() && now - this->cell_extra_resistance_published_ >= 60000) {
+    this->cell_extra_resistance_published_ = now;
+    this->publish_cell_extra_resistance_(true);
+  }
+}
+
+void JkRS485Bms::publish_cell_extra_resistance_(bool available) {
+  float max = NAN;
+  uint8_t max_cell = 0;
+  for (uint8_t i = 0; i < 32; i++) {
+    const float value = available ? this->cell_extra_resistance_.milliohm(i) : NAN;
+    if (!std::isnan(value) && (std::isnan(max) || value > max)) {
+      max = value;
+      max_cell = i + 1;
+    }
+    this->publish_state_(this->cell_extra_resistance_sensors_[i], value);
+  }
+  this->publish_state_(this->cell_extra_resistance_max_sensor_, max);
+  this->publish_state_(this->cell_extra_resistance_max_cell_number_sensor_, max_cell > 0 ? (float) max_cell : NAN);
+}
+
 void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
 
 
@@ -707,6 +741,7 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // 126   4   0x00 0x00 0x00 0x00    Charge current        0.001        A
   float current = int32_to_float(&data[126+offset]) * 0.001f;
   this->publish_state_(this->battery_current_sensor_, current);
+  this->update_cell_extra_resistance_(data, offset, cell_count_real);
 
   // Don't use byte 122 because it's unsigned
   // float power = (float) ((int32_t) jk_get_32bit(122 + offset)) * 0.001f;
@@ -1711,6 +1746,9 @@ void JkRS485Bms::publish_device_unavailable_() {
   this->publish_state_(cell_resistance_max_sensor_, NAN);
   this->publish_state_(cell_resistance_min_cell_number_sensor_, NAN);
   this->publish_state_(cell_resistance_max_cell_number_sensor_, NAN);
+  this->cell_extra_resistance_.pause();
+  this->cell_extra_resistance_published_ = millis() - 60000;  // published again as soon as it is back
+  this->publish_cell_extra_resistance_(false);
   this->publish_state_(battery_capacity_state_of_charge_sensor_, NAN);
   this->publish_state_(battery_soh_valuation_sensor_, NAN);
   this->publish_state_(balancing_current_sensor_, NAN);

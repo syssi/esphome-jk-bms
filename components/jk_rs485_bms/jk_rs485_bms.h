@@ -7,6 +7,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "../jk_rs485_sniffer/jk_rs485_sniffer.h"
 //#include "esphome/core/component.h"
+#include "cell_extra_resistance.h"
 
 namespace esphome {
 
@@ -173,6 +174,15 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   }
   void set_cell_voltage_sensor(uint8_t cell, sensor::Sensor *cell_voltage_sensor) {
     this->cells_[cell].cell_voltage_sensor_ = cell_voltage_sensor;
+  }
+  void set_cell_extra_resistance_sensor(uint8_t cell, sensor::Sensor *cell_extra_resistance_sensor) {
+    this->cell_extra_resistance_sensors_[cell] = cell_extra_resistance_sensor;
+  }
+  void set_cell_extra_resistance_max_sensor(sensor::Sensor *cell_extra_resistance_max_sensor) {
+    cell_extra_resistance_max_sensor_ = cell_extra_resistance_max_sensor;
+  }
+  void set_cell_extra_resistance_max_cell_number_sensor(sensor::Sensor *cell_extra_resistance_max_cell_number_sensor) {
+    cell_extra_resistance_max_cell_number_sensor_ = cell_extra_resistance_max_cell_number_sensor;
   }
   void set_cell_resistance_sensor(uint8_t cell, sensor::Sensor *cell_resistance_sensor) {
     this->cells_[cell].cell_resistance_sensor_ = cell_resistance_sensor;
@@ -712,6 +722,13 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   //IF I insert follow array of 4 elements (despite it is not used at all), the "0x01 address 3th cell voltage' problem goes away
   CellInfo cellsinfo_[4];
   CellInfo cells_[32];
+  CellExtraResistance cell_extra_resistance_;
+  uint32_t cell_extra_resistance_published_{0};
+  sensor::Sensor *cell_extra_resistance_sensors_[32]{};
+  sensor::Sensor *cell_extra_resistance_max_sensor_{nullptr};
+  sensor::Sensor *cell_extra_resistance_max_cell_number_sensor_{nullptr};
+  void update_cell_extra_resistance_(const std::vector<uint8_t> &data, uint8_t offset, uint8_t cells);
+  void publish_cell_extra_resistance_(bool available);
   Temperature temperatures_[5];
 
   uint8_t no_response_count_{0};

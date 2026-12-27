@@ -42,6 +42,8 @@ CONF_CELL_VOLTAGE_MAX_CELL_NUMBER = "cell_voltage_max_cell_number"
 CONF_CELL_DELTA_VOLTAGE = "cell_delta_voltage"
 CONF_CELL_AVERAGE_VOLTAGE = "cell_average_voltage"
 
+CONF_CELL_EXTRA_RESISTANCE_MAX = "cell_extra_resistance_max"
+CONF_CELL_EXTRA_RESISTANCE_MAX_CELL_NUMBER = "cell_extra_resistance_max_cell_number"
 CONF_CELL_RESISTANCE_MIN = "cell_resistance_min"
 CONF_CELL_RESISTANCE_MAX = "cell_resistance_max"
 CONF_CELL_RESISTANCE_MIN_CELL_NUMBER = "cell_resistance_min_cell_number"
@@ -233,6 +235,7 @@ UNIT_MICROSECONDS = "us"
 UNIT_SECONDS = "s"
 UNIT_HOURS = "h"
 UNIT_OHM = "Ω"
+UNIT_MILLIOHM = "mΩ"
 UNIT_AMPERE_HOURS = "Ah"
 
 CELL_VOLTAGES = [
@@ -306,6 +309,9 @@ CELL_RESISTANCES = [
     CONF_CELL_RESISTANCE_32,
 ]
 
+# Compared with the median cell of the bank, see cell_extra_resistance.h
+CELL_EXTRA_RESISTANCES = [f"cell_extra_resistance_{i:02d}" for i in range(1, 33)]
+
 TEMPERATURES = [
     CONF_TEMPERATURE_SENSOR_1,
     CONF_TEMPERATURE_SENSOR_2,
@@ -322,6 +328,8 @@ SENSORS = [
     CONF_CELL_VOLTAGE_MAX_CELL_NUMBER,
     CONF_CELL_DELTA_VOLTAGE,
     CONF_CELL_AVERAGE_VOLTAGE,
+    CONF_CELL_EXTRA_RESISTANCE_MAX,
+    CONF_CELL_EXTRA_RESISTANCE_MAX_CELL_NUMBER,
     CONF_CELL_RESISTANCE_MIN,
     CONF_CELL_RESISTANCE_MAX,
     CONF_CELL_RESISTANCE_MIN_CELL_NUMBER,
@@ -452,6 +460,23 @@ CONFIG_SCHEMA = JK_RS485_BMS_COMPONENT_SCHEMA.extend(
             unit_of_measurement=UNIT_OHM,
             icon=ICON_EMPTY,
             accuracy_decimals=3,
+            device_class=DEVICE_CLASS_EMPTY,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
+        **{
+            cv.Optional(key): sensor.sensor_schema(
+                unit_of_measurement=UNIT_MILLIOHM,
+                icon=ICON_CELL_RESISTANCE,
+                accuracy_decimals=2,
+                device_class=DEVICE_CLASS_EMPTY,
+                state_class=STATE_CLASS_MEASUREMENT,
+            )
+            for key in [*CELL_EXTRA_RESISTANCES, CONF_CELL_EXTRA_RESISTANCE_MAX]
+        },
+        cv.Optional(CONF_CELL_EXTRA_RESISTANCE_MAX_CELL_NUMBER): sensor.sensor_schema(
+            unit_of_measurement=UNIT_EMPTY,
+            icon=ICON_CELL_RESISTANCE,
+            accuracy_decimals=0,
             device_class=DEVICE_CLASS_EMPTY,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
@@ -1350,6 +1375,10 @@ async def to_code(config):
             conf = config[key]
             sens = await sensor.new_sensor(conf)
             cg.add(hub.set_cell_resistance_sensor(i, sens))
+    for i, key in enumerate(CELL_EXTRA_RESISTANCES):
+        if key in config:
+            sens = await sensor.new_sensor(config[key])
+            cg.add(hub.set_cell_extra_resistance_sensor(i, sens))
     for i, key in enumerate(TEMPERATURES):
         if key in config:
             conf = config[key]
