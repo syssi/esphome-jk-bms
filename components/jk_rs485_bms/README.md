@@ -171,7 +171,7 @@ jk_rs485_bms:
 
 #### Short reads (`live_interval`)
 
-> Experimental: tested in simulation only, not yet on a real JK connected to RS485-2.
+> Works on two JK-PB2A16S20P (hardware 14A, software 14.26) on RS485-2, with the ESP as MASTER: read every 0.4 s instead of 1.1 s, none unanswered in the first minutes. Not tested yet with other models or with many BMSs.
 
 A complete answer has 308 bytes and carries much that hardly changes. With `live_interval` the ESP also asks each BMS, between the complete answers, for 24 bytes with the voltage, current, SOC and alarms, using the standard Modbus read (function 03). Nothing is written to the BMS.
 
