@@ -52,3 +52,11 @@ switch:
     jk_rs485_bms_id: bms1
     charging:
       name: charging
+
+text_sensor:
+  - platform: jk_rs485_bms
+    jk_rs485_bms_id: bms1
+    errors:
+      name: errors
+    errors_bitmask_hex:
+      name: errors bitmask hex

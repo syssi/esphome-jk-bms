@@ -215,6 +215,31 @@ This was measured with 2 BMSs (hw 14A, sw 14.26) and an ESP32-S3: a reading ever
 
 Reading faster also means more data for Home Assistant to store. A `throttle_average` filter on the sensors that change all the time helps. Keep it shorter than `offline_timeout`.
 
+### Alarms
+
+`errors` is a text with the names of the active alarms. `errors_bitmask` has the same as a number, but a number of ESPHome only holds 24 bits exactly and the BMS uses 29. `errors_bitmask_hex` has all of them, as `0x` and 8 digits, or `Offline`. YamBMS reads this one in its newest versions.
+
+```yaml
+text_sensor:
+  - platform: jk_rs485_bms
+    jk_rs485_bms_id: bms1
+    errors:
+      name: "errors"
+    errors_bitmask_hex:
+      name: "errors bitmask hex"
+```
+
+### When does the BMS set its SOC to 100%?
+
+It depends on the `charging_float_mode` switch. Measured on two JK-PB (hw 14A, sw 14.26), other firmware may differ:
+
+| `charging_float_mode` | The SOC goes to 100% when |
+|---|---|
+| off | the highest cell reaches `cell_soc100_voltage`, even with a high charge current. One bank jumped from 97% to 100% while it still took 54 A |
+| on | the bank has stayed at `cell_request_charge_voltage` × number of cells for `cell_request_charge_voltage_time` |
+
+It does not change the charge itself, unless the charger follows the voltages requested by the BMS.
+
 ### Is a cell badly connected?
 
 `cell_resistance_XX` comes from the BMS and is the resistance of the thin balance wires. It says nothing about the busbars. `cell_extra_resistance_XX` does: it is how much more resistance each cell shows than the median cell of the bank, in mΩ, worked out from how the voltages move when the current changes.

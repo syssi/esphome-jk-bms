@@ -627,6 +627,7 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
 
 
   void set_errors_text_sensor(text_sensor::TextSensor *errors_text_sensor) { errors_text_sensor_ = errors_text_sensor; }
+  void set_errors_bitmask_hex_text_sensor(text_sensor::TextSensor *sensor) { errors_bitmask_hex_text_sensor_ = sensor; }
   void set_operation_status_text_sensor(text_sensor::TextSensor *operation_status_text_sensor) {
     operation_status_text_sensor_ = operation_status_text_sensor;
   }
@@ -849,6 +850,7 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
     text_sensor::TextSensor *manufacturer_text_sensor_{nullptr};
     text_sensor::TextSensor *network_nodes_available_text_sensor_{nullptr};
     text_sensor::TextSensor *errors_text_sensor_{nullptr};
+    text_sensor::TextSensor *errors_bitmask_hex_text_sensor_{nullptr};
     text_sensor::TextSensor *operation_status_text_sensor_{nullptr};
     text_sensor::TextSensor *total_runtime_formatted_text_sensor_{nullptr};
     text_sensor::TextSensor *info_vendorid_text_sensor_{nullptr};

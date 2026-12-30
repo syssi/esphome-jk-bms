@@ -142,9 +142,9 @@ int main(int argc, char **argv) {
         x0.dchocp.state && x0.dchmos.state && x0.active.state == 4 && !u[1].dchocp.state);
   {
     // Each alarm on its own: only its sensor turns on, and the text names the same alarm
-    static JkRS485Bms d{}; static binary_sensor::BinarySensor s[24]; static text_sensor::TextSensor text; static sensor::Sensor active;  // without the optional cell count number
+    static JkRS485Bms d{}; static binary_sensor::BinarySensor s[24]; static text_sensor::TextSensor text, hex; static sensor::Sensor active;  // without the optional cell count number
     static const char *const names[24] = {"Wire resistance", "MOS OTP", "Cell quantity", "Current sensor error", "Cell OVP", "Battery OVP", "Charge OCP", "Charge SCP", "Charge OTP", "Charge UTP", "CPU aux comm error", "Cell UVP", "Battery UVP", "Discharge OCP", "Discharge SCP", "Discharge OTP", "Charge MOS", "Discharge MOS", "GPS disconneted", "Modify PWD. in time", "Discharge On Failed", "Battery Over Temp Alarm", "Temperature sensor anomaly", "PLCModule anomaly"};
-    d.set_sniffer_parent(&hub); d.set_address(9); d.set_errors_text_sensor(&text); d.set_battery_total_alarms_active_sensor(&active);
+    d.set_sniffer_parent(&hub); d.set_address(9); d.set_errors_text_sensor(&text); d.set_errors_bitmask_hex_text_sensor(&hex); d.set_battery_total_alarms_active_sensor(&active);
     d.set_alarm_wireres_binary_sensor(&s[0]);
     d.set_alarm_mosotp_binary_sensor(&s[1]);
     d.set_alarm_cellquantity_binary_sensor(&s[2]);
@@ -188,9 +188,23 @@ int main(int argc, char **argv) {
     check("alarms 24 to 28 are named and counted too", all);
     auto f = good; f[166] = 0x11; f[169] = 0x1A;  // a float would lose the low bits
     d.on_jk_rs485_sniffer_data(9, 2, sealed(f, 9), "");
-    check("high and low alarms together: exact bitmask", d.errors_bitmask() == 0x1A000011);
+    check("high and low alarms together: exact bitmask", d.errors_bitmask() == 0x1A000011 && hex.state == "0x1A000011");
+    {
+      // The nearest float of each value, as if it was written by hand: 90000 mA is 90 A, not 90.00001
+      static JkRS485BmsNumber amps, low; static sensor::Sensor current, battery;
+      d.set_max_discharging_current_number(&amps); d.set_charging_lowtemperature_protection_number(&low); d.set_battery_current_sensor(&current);
+      bool exact = true;
+      for (int ma = 100; ma <= 200000; ma += 100) {
+        auto st = bms[1].settings; put32(st, 62, ma); put32(st, 98, uint32_t(-(ma % 400)));
+        d.on_jk_rs485_sniffer_data(9, 1, sealed(st, 9), "");
+        exact &= amps.state == (float) (ma / 1000.0) && low.state == (float) (-(ma % 400) / 10.0);
+      }
+      check("currents and temperatures without rounding noise", exact && amps.state == 200.0f);
+      auto c = good; put32(c, 158, uint32_t(-7400)); d.on_jk_rs485_sniffer_data(9, 2, sealed(c, 9), "");
+      check("measured current without rounding noise", current.state == -7.4f);
+    }
     d.on_jk_rs485_sniffer_data(9, 2, sealed(good, 9), "");
-    check("and cleared afterwards", d.errors_bitmask() == 0 && text.state.empty());
+    check("and cleared afterwards", d.errors_bitmask() == 0 && text.state.empty() && hex.state == "0x00000000");
   }
   bms[1].cells = good; bms[1].cells[134] = bms[1].cells[135] = bms[1].cells[136] = 0xFF; run(12000);
   check("cell resistances raise no alarm", !x0.alarm.state && !x0.dchocp.state && !x0.dchmos.state && x0.active.state == 0);

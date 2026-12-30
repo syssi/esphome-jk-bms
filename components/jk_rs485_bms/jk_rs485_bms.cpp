@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include "jk_rs485_bms.h"
 
@@ -484,7 +485,7 @@ void JkRS485Bms::on_jk_rs485_sniffer_data(const uint8_t &origin_address, const u
 void JkRS485Bms::update_cell_extra_resistance_(const std::vector<uint8_t> &data, uint8_t offset, uint8_t cells) {
   float voltages[32];
   for (uint8_t i = 0; i < cells; i++) {
-    voltages[i] = uint16_to_float(&data[i * 2 + 6]) * 0.001f;
+    voltages[i] = uint16_to_float(&data[i * 2 + 6]) / 1000.0f;
     if (voltages[i] <= 0)  // a cell missing in between: the others cannot be told apart
       cells = 0;
   }
@@ -492,7 +493,7 @@ void JkRS485Bms::update_cell_extra_resistance_(const std::vector<uint8_t> &data,
   if (data[140 + offset] != 0) {  // the balancer moves the voltages of two cells
     this->cell_extra_resistance_.pause();
   } else {
-    this->cell_extra_resistance_.update(now, voltages, cells, int32_to_float(&data[126 + offset]) * 0.001f);
+    this->cell_extra_resistance_.update(now, voltages, cells, int32_to_float(&data[126 + offset]) / 1000.0f);
   }
   if (this->cell_extra_resistance_.ready() && now - this->cell_extra_resistance_published_ >= 60000) {
     this->cell_extra_resistance_published_ = now;
@@ -543,12 +544,12 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // The frame checksum is an 8-bit sum: about 1 in 256 damaged frames gets through. Drop the
   // whole frame when it holds values no battery can have, before publishing any of them.
   // From byte 112 on, the 32S layout is shifted by twice the cell offset.
-  const float frame_voltage = uint32_to_float(&data[118 + 2 * offset]) * 0.001f;
-  const float frame_current = int32_to_float(&data[126 + 2 * offset]) * 0.001f;
+  const float frame_voltage = uint32_to_float(&data[118 + 2 * offset]) / 1000.0f;
+  const float frame_current = int32_to_float(&data[126 + 2 * offset]) / 1000.0f;
   const uint8_t frame_soc = data[141 + 2 * offset];
   float frame_cell_max = 0.0f;
   for (uint8_t i = 0; i < 24 + offset / 2; i++) {
-    frame_cell_max = std::max(frame_cell_max, uint16_to_float(&data[i * 2 + 6]) * 0.001f);
+    frame_cell_max = std::max(frame_cell_max, uint16_to_float(&data[i * 2 + 6]) / 1000.0f);
   }
   if (frame_voltage <= 0.0f || frame_voltage > MAX_PLAUSIBLE_BATTERY_VOLTAGE ||
       std::fabs(frame_current) > MAX_PLAUSIBLE_CURRENT || frame_soc > 100 ||
@@ -623,8 +624,8 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
 
 
   for (uint8_t i = 0; i < cells; i++) {
-    cell_voltage    = uint16_to_float(&data[i * 2 + 6]) * 0.001f;              //(float) jk_get_16bit(i * 2 + 6) * 0.001f;
-    cell_resistance = uint16_to_float(&data[(i * 2 + 64 + offset)]) * 0.001f;  //(float) jk_get_16bit(i * 2 + 64 + offset) * 0.001f;
+    cell_voltage    = uint16_to_float(&data[i * 2 + 6]) / 1000.0f;              //(float) jk_get_16bit(i * 2 + 6) * 0.001f;
+    cell_resistance = uint16_to_float(&data[(i * 2 + 64 + offset)]) / 1000.0f;  //(float) jk_get_16bit(i * 2 + 64 + offset) * 0.001f;
     if (cell_voltage > 0){
       cell_count_real++;
       if (cell_voltage < cell_voltage_min) {
@@ -704,10 +705,10 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   //ESP_LOGV(TAG, "Enabled cells bitmask: 0x%02X 0x%02X 0x%02X 0x%02X", data[54 + offset], data[55 + offset],data[56 + offset], data[57 + offset]);
 
   // 58    2   0x00 0x0D              cell average voltage  0.001        V
-  this->publish_state_(this->cell_average_voltage_sensor_, uint16_to_float(&data[58+offset]) * 0.001f);    // (float) jk_get_16bit(58 + offset) * 0.001f);
+  this->publish_state_(this->cell_average_voltage_sensor_, uint16_to_float(&data[58+offset]) / 1000.0f);    // (float) jk_get_16bit(58 + offset) * 0.001f);
 
   // 60    2   0x00 0x00              cell delta voltage    0.001        V
-  this->publish_state_(this->cell_delta_voltage_sensor_, uint16_to_float(&data[60+offset]) * 0.001f);    // (float) jk_get_16bit(60 + offset) * 0.001f);
+  this->publish_state_(this->cell_delta_voltage_sensor_, uint16_to_float(&data[60+offset]) / 1000.0f);    // (float) jk_get_16bit(60 + offset) * 0.001f);
 
   // 62    1   0x00                   Cell voltage max cell number      1
   // 63    1   0x00                   Cell voltage min cell number      1
@@ -721,7 +722,7 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
 
   // 112   2   0x00 0x00              Unknown112
   if (frame_version == FRAME_VERSION_JK02_32S) {
-    temp_param_value=int16_to_float(&data[112+offset]) * 0.1f;
+    temp_param_value=int16_to_float(&data[112+offset]) / 10.0f;
     this->publish_state_(this->temperature_powertube_sensor_, temp_param_value);
   //} else {
     //ESP_LOGD(TAG, "Unknown112: 0x%02X 0x%02X", data[112 + offset], data[113 + offset]);
@@ -731,7 +732,7 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   //ESP_LOGD(TAG, "Wire resistance warning bitmask: 0x%02X 0x%02X 0x%02X 0x%02X", data[114 + offset], data[115 + offset],data[116 + offset], data[117 + offset]);
 
   // 118 [144=118+26]  4   0x03 0xD0 0x00 0x00    Battery voltage       0.001        V
-  float battery_voltage =  uint32_to_float(&data[118+offset]) * 0.001f; //(float) jk_get_32bit(118 + offset) * 0.001f;
+  float battery_voltage =  uint32_to_float(&data[118+offset]) / 1000.0f; //(float) jk_get_32bit(118 + offset) * 0.001f;
   this->publish_state_(this->battery_voltage_sensor_, battery_voltage);
   this->voltage_ok_ = !std::isnan(battery_voltage) && !std::isinf(battery_voltage);
   //ESP_LOGD(TAG, " BATTERY VOLTAGE 144: %f", battery_voltage);
@@ -739,7 +740,7 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
 
   // 122   4   0x00 0x00 0x00 0x00    Battery power         0.001        W
   // 126   4   0x00 0x00 0x00 0x00    Charge current        0.001        A
-  float current = int32_to_float(&data[126+offset]) * 0.001f;
+  float current = int32_to_float(&data[126+offset]) / 1000.0f;
   this->publish_state_(this->battery_current_sensor_, current);
   this->update_cell_extra_resistance_(data, offset, cell_count_real);
 
@@ -752,11 +753,11 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
                        std::abs(std::min(0.0f, power)));  // -500W vs 0W -> 500W
 
   // 130 [156 = 130+26]   2   0xBE 0x00              Temperature Sensor 1  0.1          °C
-  temp_param_value=int16_to_float(&data[130+offset]) * 0.1f;
+  temp_param_value=int16_to_float(&data[130+offset]) / 10.0f;
   this->publish_state_(this->temperatures_[0].temperature_sensor_,temp_param_value);
 
   // 132 [158 = 132+26]   2   0xBF 0x00              Temperature Sensor 2  0.1          °C
-  temp_param_value=int16_to_float(&data[132+offset]) * 0.1f;
+  temp_param_value=int16_to_float(&data[132+offset]) / 10.0f;
   this->publish_state_(this->temperatures_[1].temperature_sensor_,temp_param_value);
 
   // 134 [160=134+26]  2   0xD2        Alarms      bit
@@ -819,7 +820,7 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
 
   } else {
   // 134   2   0xD2 0x00              MOS Temperature       0.1          °C
-    this->publish_state_(this->temperature_powertube_sensor_, int16_to_float(&data[134+offset]) * 0.1f);    //  (float) ((int16_t) jk_get_16bit(134 + offset)) * 0.1f);
+    this->publish_state_(this->temperature_powertube_sensor_, int16_to_float(&data[134+offset]) / 10.0f);    //  (float) ((int16_t) jk_get_16bit(134 + offset)) * 0.1f);
   }
 
   // 135 [161=135+26]   2   0xD2        Alarms      bit
@@ -877,11 +878,15 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
       this->battery_total_alarms_active_ += (raw_errors_bitmask >> bit) & 1;
     }
     this->publish_state_(this->errors_bitmask_sensor_, (float) raw_errors_bitmask);
+    // A float only holds 24 bits exactly: this one keeps the 32. Same key and format as jk_bms_ble
+    char errors_bitmask_hex[11];  // "0x", 8 digits and the end
+    snprintf(errors_bitmask_hex, sizeof(errors_bitmask_hex), "0x%08X", (unsigned) raw_errors_bitmask);
+    this->publish_state_(this->errors_bitmask_hex_text_sensor_, errors_bitmask_hex);
     this->publish_state_(this->errors_text_sensor_, this->error_bits_to_string_(raw_errors_bitmask));
   }
 
   // 138 [164=138+26]  2   0x00 0x00              Balance current      0.001         A
-  this->publish_state_(this->balancing_current_sensor_, int16_to_float(&data[138+offset]) * 0.001f);
+  this->publish_state_(this->balancing_current_sensor_, int16_to_float(&data[138+offset]) / 1000.0f);
 
   // 140 [166=140+26]  1   0x00                   Balancing action                   0x00: Off
   //                                                                                 0x01: Charging balancer
@@ -903,16 +908,16 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   this->last_cellinfo_ms_ = millis();
 
   // 142 [168=142+26]  4   0x8E 0x0B 0x01 0x00    Capacity_Remain      0.001         Ah
-  this->publish_state_(this->battery_capacity_remaining_sensor_, int32_to_float(&data[142+offset]) * 0.001f);
+  this->publish_state_(this->battery_capacity_remaining_sensor_, int32_to_float(&data[142+offset]) / 1000.0f);
 
   // 146 [172=146+26]  4   0x68 0x3C 0x01 0x00    Nominal_Capacity     0.001         Ah
-  this->publish_state_(this->battery_capacity_total_settings_number_, uint32_to_float(&data[146+offset]) * 0.001f);
+  this->publish_state_(this->battery_capacity_total_settings_number_, uint32_to_float(&data[146+offset]) / 1000.0f);
 
   // 150 [176=150+26]  4   0x00 0x00 0x00 0x00    Cycle_Count          1.0
   this->publish_state_(this->charging_cycles_sensor_, uint32_to_float(&data[150+offset])); // (float) jk_get_32bit(150 + offset));
 
   // 154 [180=154+26]  4   0x3D 0x04 0x00 0x00    Cycle_Capacity       0.001         Ah
-  this->publish_state_(this->battery_capacity_total_charging_cycle_sensor_, uint32_to_float(&data[154+offset])*0.001f); //  (float) jk_get_32bit(154 + offset) * 0.001f);
+  this->publish_state_(this->battery_capacity_total_charging_cycle_sensor_, uint32_to_float(&data[154+offset]) / 1000.0f); //  (float) jk_get_32bit(154 + offset) * 0.001f);
 
   // 158 [184=158+26]  1   0x64                   SOCSOH
   // One byte: the next ones are Precharge and UserAlarm (100 % was read as 356 % while precharging)
@@ -995,7 +1000,7 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   //ESP_LOGI(TAG, " BATTERY VOLTAGE 228: %f", battery_voltage);
 
   // 204 [230=204+26]    2   0x01 0xFD         230.Heating current         0.001         A
-  this->publish_state_(this->heating_current_sensor_, int16_to_float(&data[204+offset])  * 0.001f);
+  this->publish_state_(this->heating_current_sensor_, int16_to_float(&data[204+offset]) / 1000.0f);
   //ESP_LOGV(TAG, "HEATING CURRENT:  %f", int16_to_float(&data[204+offset])  * 0.001f);
 
   // 207   7   0x00 0x00 0x01 0x00 0x02 0x00 0x00
@@ -1008,9 +1013,9 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // 222 [248=222+26] 248.Temp Bat 3
   // 224 [250=224+26] 250.Temp Bat 4
   // 226 [252=226+26] 252.Temp Bat 5
-  this->publish_state_(this->temperatures_[2].temperature_sensor_, int16_to_float(&data[222+offset]) * 0.1f);
-  this->publish_state_(this->temperatures_[3].temperature_sensor_, int16_to_float(&data[224+offset]) * 0.1f);
-  this->publish_state_(this->temperatures_[4].temperature_sensor_, int16_to_float(&data[226+offset]) * 0.1f);
+  this->publish_state_(this->temperatures_[2].temperature_sensor_, int16_to_float(&data[222+offset]) / 10.0f);
+  this->publish_state_(this->temperatures_[3].temperature_sensor_, int16_to_float(&data[224+offset]) / 10.0f);
+  this->publish_state_(this->temperatures_[4].temperature_sensor_, int16_to_float(&data[226+offset]) / 10.0f);
   
   
   if (frame_version == FRAME_VERSION_JK02_32S) {
@@ -1086,7 +1091,7 @@ void JkRS485Bms::decode_jk02_settings_(const std::vector<uint8_t> &data) {
                                ((uint32_t) data[117] << 24);
   bool plausible = frame_cells >= 1 && frame_cells <= 32;
   for (size_t at = 6; at <= 46; at += 4) {  // cell voltage settings, mV
-    plausible &= uint32_to_float(&data[at]) * 0.001f <= MAX_PLAUSIBLE_CELL_VOLTAGE;
+    plausible &= uint32_to_float(&data[at]) / 1000.0f <= MAX_PLAUSIBLE_CELL_VOLTAGE;
   }
   if (!plausible) {
     ESP_LOGW(TAG, "BMS address %02X: impossible settings (%u cells) - frame ignored", this->address_,
@@ -1127,63 +1132,64 @@ void JkRS485Bms::decode_jk02_settings_(const std::vector<uint8_t> &data) {
   // 0     4   0x55 0xAA 0xEB 0x90    Header
   // 4     1   0x01                   Frame type
   // 5     1   0x4F                   Frame counter
+  // The values are divided, not multiplied by 0.001f: 90000 mA must be 90 A and not 90.00001
   // 6  [0]   4   0x58 0x02 0x00 0x00    ** [JK-PB2A16S-20P v14] VOLTAGE SMART SLEEP
-  temp_param_value = uint32_to_float(&data[6]) * 0.001f;
+  temp_param_value = uint32_to_float(&data[6]) / 1000.0f;
   //ESP_LOGV(TAG, "  Voltage Smart Sleep: %f", temp_param_value); ///(float) jk_get_32bit(6) * 0.001f);
   this->publish_state_(this->cell_smart_sleep_voltage_number_, temp_param_value);
 
   // 10 [4]   4   0x54 0x0B 0x00 0x00    Cell UVP
-  temp_param_value = uint32_to_float(&data[10]) * 0.001f;
+  temp_param_value = uint32_to_float(&data[10]) / 1000.0f;
   //ESP_LOGV(TAG, "  Cell UVP: %f V", temp_param_value); ///(float) jk_get_32bit(10) * 0.001f);
   this->publish_state_(this->cell_undervoltage_protection_number_, temp_param_value);
 
   // 14 [8]   4   0x80 0x0C 0x00 0x00    Cell UVP Recovery
-  temp_param_value = uint32_to_float(&data[14]) * 0.001f;
+  temp_param_value = uint32_to_float(&data[14]) / 1000.0f;
   //ESP_LOGV(TAG, "  Cell UVPR: %f V", temp_param_value); /// (float) jk_get_32bit(14) * 0.001f);
   this->publish_state_(this->cell_undervoltage_protection_recovery_number_, temp_param_value); /// (float) jk_get_32bit(14) * 0.001f);
 
   // 18 [12]   4   0xCC 0x10 0x00 0x00    Cell OVP
-  temp_param_value = uint32_to_float(&data[18]) * 0.001f;  
+  temp_param_value = uint32_to_float(&data[18]) / 1000.0f;  
   ///ESP_LOGV(TAG, "%02X%02X%02X%02X Cell OVP: %f V", data[18], data[19], data[20], data[21], (float) jk_get_32bit(18));
   this->publish_state_(this->cell_overvoltage_protection_number_, temp_param_value); ///(float) jk_get_32bit(18) * 0.001f);
 
   // 22 [16]   4   0x68 0x10 0x00 0x00    Cell OVP Recovery
-  temp_param_value = uint32_to_float(&data[22]) * 0.001f; 
+  temp_param_value = uint32_to_float(&data[22]) / 1000.0f; 
   //ESP_LOGI(TAG, "  Cell OVPR: %f V", temp_param_value); /// (float) jk_get_32bit(22) * 0.001f);
   this->publish_state_(this->cell_overvoltage_protection_recovery_number_, temp_param_value); ///(float) jk_get_32bit(22) * 0.001f);
 
   // 26 [20]   4   0x0A 0x00 0x00 0x00    Balance trigger voltage
-  temp_param_value = uint32_to_float(&data[26]) * 0.001f; 
+  temp_param_value = uint32_to_float(&data[26]) / 1000.0f; 
   //ESP_LOGV(TAG, "  Balance trigger voltage: %f V", temp_param_value); ///(float) jk_get_32bit(26) * 0.001f);
   this->publish_state_(this->cell_balancing_trigger_voltage_number_, temp_param_value); ///(float) jk_get_32bit(26) * 0.001f);
 
   // 30 [24]   4   0x00 0x00 0x00 0x00    ** [JK-PB2A16S-20P v14] SOC-100% VOLTAGE
-  temp_param_value = uint32_to_float(&data[30]) * 0.001f; 
+  temp_param_value = uint32_to_float(&data[30]) / 1000.0f; 
   //ESP_LOGV(TAG, "  SOC-100 VOLTAGE: %f V", temp_param_value); ///(float) jk_get_32bit(30) * 0.001f);
   this->publish_state_(this->cell_soc100_voltage_number_, temp_param_value); ///(float) jk_get_32bit(30) * 0.001f);
   
   // 34 [28]   4   0x00 0x00 0x00 0x00    ** [JK-PB2A16S-20P v14] SOC-0% VOLTAGE
-  temp_param_value = uint32_to_float(&data[34]) * 0.001f; 
+  temp_param_value = uint32_to_float(&data[34]) / 1000.0f; 
   //ESP_LOGV(TAG, "  SOC-0 VOLTAGE: %f V", temp_param_value); ///(float) jk_get_32bit(34) * 0.001f);
   this->publish_state_(this->cell_soc0_voltage_number_, temp_param_value); ///(float) jk_get_32bit(34) * 0.001f);
   
   // 38 [32]   4   0x00 0x00 0x00 0x00    ** [JK-PB2A16S-20P v14] VOLTAGE CELL REQUEST CHARGE VOLTAGE [RCV]
-  temp_param_value = uint32_to_float(&data[38]) * 0.001f; 
+  temp_param_value = uint32_to_float(&data[38]) / 1000.0f; 
   //ESP_LOGV(TAG, "  CELL REQUEST CHARGE VOLTAGE [RCV]: %f V", temp_param_value); ///(float) jk_get_32bit(38) * 0.001f);
   this->publish_state_(this->cell_request_charge_voltage_number_, temp_param_value); ///(float) jk_get_32bit(38) * 0.001f);
   
   // 42 [36]   4   0x00 0x00 0x00 0x00    ** [JK-PB2A16S-20P v14] VOLTAGE CELL REQUEST FLOAT VOLTAGE
-  temp_param_value = uint32_to_float(&data[42]) * 0.001f; 
+  temp_param_value = uint32_to_float(&data[42]) / 1000.0f; 
   //ESP_LOGV(TAG, "  CELL REQUEST FLOAT VOLTAGE [RFV]: %f V", temp_param_value); ///(float) jk_get_32bit(42) * 0.001f);
   this->publish_state_(this->cell_request_float_voltage_number_, temp_param_value); ///(float) jk_get_32bit(42) * 0.001f);
   
   // 46 [40]   4   0xF0 0x0A 0x00 0x00    Power off voltage
-  temp_param_value = uint32_to_float(&data[46]) * 0.001f;   
+  temp_param_value = uint32_to_float(&data[46]) / 1000.0f;   
   //ESP_LOGV(TAG, "  Sys Power off voltage: %f V", temp_param_value); ///(float) jk_get_32bit(46) * 0.001f);
   this->publish_state_(this->cell_power_off_voltage_number_, temp_param_value); ///(float) jk_get_32bit(46) * 0.001f);
 
   // 50 [44]   4   0xA8 0x61 0x00 0x00    Max. charge current                 CurBatCOC
-  temp_param_value = uint32_to_float(&data[50]) * 0.001f;     
+  temp_param_value = uint32_to_float(&data[50]) / 1000.0f;     
   //ESP_LOGV(TAG, "  Max. charging current: %f A", temp_param_value); ///(float) jk_get_32bit(50) * 0.001f);
   this->publish_state_(this->max_charging_current_number_, temp_param_value); ///(float) jk_get_32bit(50) * 0.001f);
 
@@ -1206,7 +1212,7 @@ void JkRS485Bms::decode_jk02_settings_(const std::vector<uint8_t> &data) {
   // 02.10.10.    38.00.      02.04.             00.00.04.4C.         30.AC.          (044C=1100)
 
 
-  temp_param_value = uint32_to_float(&data[62]) * 0.001f;   
+  temp_param_value = uint32_to_float(&data[62]) / 1000.0f;   
   //ESP_LOGV(TAG, "  Max. discharging current: %f A", temp_param_value); ///(float) jk_get_32bit(62) * 0.001f);
   this->publish_state_(this->max_discharging_current_number_, temp_param_value); ///(float) jk_get_32bit(62) * 0.001f);
 
@@ -1227,42 +1233,42 @@ void JkRS485Bms::decode_jk02_settings_(const std::vector<uint8_t> &data) {
   this->publish_state_(this->short_circuit_protection_recovery_delay_number_, temp_param_value); ///(float) jk_get_32bit(74) * 0.001f);
 
   // 78 [72]   4   0xD0 0x07 0x00 0x00    Max balance current
-  temp_param_value = uint32_to_float(&data[78]) * 0.001f;   
+  temp_param_value = uint32_to_float(&data[78]) / 1000.0f;   
   //ESP_LOGV(TAG, "  Max. balance current: %f A", temp_param_value); ///(float) jk_get_32bit(78) * 0.001f);
   this->publish_state_(this->max_balancing_current_number_, temp_param_value); ///(float) jk_get_32bit(78) * 0.001f);
 
   // 82 [76]   4   0xBC 0x02 0x00 0x00    Charge OTP                          TMPBatCOT        Charging Over Temperature Protection
-  temp_param_value=int32_to_float(&data[82])*0.1f;
+  temp_param_value=int32_to_float(&data[82]) / 10.0f;
   //ESP_LOGV(TAG, "  Charging OTP: %f °C", temp_param_value);
   this->publish_state_(this->charging_overtemperature_protection_number_, temp_param_value);
   
   // 86 [80]   4   0x58 0x02 0x00 0x00    Charge OTP Recovery                 TMPBatCOTPR      Charging Over Temperature Protection Recovery
-  temp_param_value=int32_to_float(&data[86])*0.1f;
+  temp_param_value=int32_to_float(&data[86]) / 10.0f;
   //ESP_LOGV(TAG, "  Charge OTP recovery: %f °C", temp_param_value);
   this->publish_state_(this->charging_overtemperature_protection_recovery_number_, temp_param_value);
 
   // 90 [84]    4   0xBC 0x02 0x00 0x00    Discharge OTP                       TMPBatDcOT
-  temp_param_value=int32_to_float(&data[90])*0.1f;
+  temp_param_value=int32_to_float(&data[90]) / 10.0f;
   //ESP_LOGV(TAG, "  Discharge OTP: %f °C", temp_param_value);
   this->publish_state_(this->discharging_overtemperature_protection_number_, temp_param_value);
 
   // 94 [88]    4   0x58 0x02 0x00 0x00    Discharge OTP Recovery              TMPBatDcOTPR
-  temp_param_value=int32_to_float(&data[94])*0.1f;
+  temp_param_value=int32_to_float(&data[94]) / 10.0f;
   //ESP_LOGV(TAG, "  Discharge OTP recovery: %f °C", temp_param_value);
   this->publish_state_(this->discharging_overtemperature_protection_recovery_number_, temp_param_value);
 
   // 98 [92]   4   0x38 0xFF 0xFF 0xFF    Charge UTP                          TMPBatCUT        Charging Low Temperature Protection
-  temp_param_value=int32_to_float(&data[98])*0.1f;
+  temp_param_value=int32_to_float(&data[98]) / 10.0f;
   //ESP_LOGI(TAG, "  Charge UTP: %f °C", temp_param_value);
   this->publish_state_(this->charging_lowtemperature_protection_number_, temp_param_value);
 
   // 102 [96]   4   0x9C 0xFF 0xFF 0xFF    Charge UTP Recovery                 TMPBatCUTPR      Charging Low Temperature Protection Recovery
-  temp_param_value=int32_to_float(&data[102])*0.1f;
+  temp_param_value=int32_to_float(&data[102]) / 10.0f;
   //ESP_LOGI(TAG, "  Charge UTP recovery: %f °C", temp_param_value);
   this->publish_state_(this->charging_lowtemperature_protection_recovery_number_,temp_param_value);
 
   // 106 [100]  4   0x84 0x03 0x00 0x00    MOS OTP                             TMPMosOT         MOS Overtemperature Protection
-  temp_param_value=int32_to_float(&data[106])*0.1f;
+  temp_param_value=int32_to_float(&data[106]) / 10.0f;
   //ESP_LOGI(TAG, "  MOS OTP: %f °C", temp_param_value);
   this->publish_state_(this->mos_overtemperature_protection_number_, temp_param_value);
   // powertube_temperature_protection_sensor_ is a read-only mirror of the same
@@ -1270,7 +1276,7 @@ void JkRS485Bms::decode_jk02_settings_(const std::vector<uint8_t> &data) {
   this->publish_state_(this->powertube_temperature_protection_sensor_, temp_param_value);
 
   // 110 [104]   4   0xBC 0x02 0x00 0x00    MOS OTP Recovery
-  temp_param_value=int32_to_float(&data[110])*0.1f;
+  temp_param_value=int32_to_float(&data[110]) / 10.0f;
   //ESP_LOGI(TAG, "  MOS OTP recovery: %f °C", temp_param_value);
   this->publish_state_(this->mos_overtemperature_protection_recovery_number_, temp_param_value);
   this->publish_state_(this->powertube_temperature_protection_recovery_sensor_, temp_param_value);
@@ -1308,7 +1314,7 @@ void JkRS485Bms::decode_jk02_settings_(const std::vector<uint8_t> &data) {
 
   // 138 [132]  4   0xE4 0x0C 0x00 0x00    Start balance voltage
   // ESP_LOGI(TAG, "  Start balance voltage: %f V", (float) jk_get_32bit(138) * 0.001f);
-  temp_param_value=uint32_to_float(&data[138])*0.001f;     
+  temp_param_value=uint32_to_float(&data[138]) / 1000.0f;     
   this->publish_state_(this->cell_balancing_starting_voltage_number_, temp_param_value); ///(float) jk_get_32bit(138) * 0.001f);
 
   // 142   4   0x00 0x00 0x00 0x00
@@ -1467,6 +1473,7 @@ void JkRS485Bms::setup() {
   this->offline_published_ = true;
   this->publish_state_(this->status_online_binary_sensor_, false);
   this->publish_state_(this->errors_text_sensor_, "Offline");
+  this->publish_state_(this->errors_bitmask_hex_text_sensor_, "Offline");
 }
 
 void JkRS485Bms::update() { this->track_status_online_(); }
@@ -1586,8 +1593,8 @@ void JkRS485Bms::decode_device_info_(const std::vector<uint8_t> &data) {
     return;
   }
 
-  this->publish_state_(this->cell_request_charge_voltage_time_number_, (float) data[266]*0.1f);
-  this->publish_state_(this->cell_request_float_voltage_time_number_, (float) data[267]*0.1f);
+  this->publish_state_(this->cell_request_charge_voltage_time_number_, (float) data[266] / 10.0f);
+  this->publish_state_(this->cell_request_float_voltage_time_number_, (float) data[267] / 10.0f);
 
   this->times_register_raw_ = times;
   this->device_info_ok_ = true;
@@ -1737,6 +1744,7 @@ void JkRS485Bms::publish_device_unavailable_() {
   
   this->publish_state_(status_online_binary_sensor_, false);
   this->publish_state_(errors_text_sensor_, "Offline");
+  this->publish_state_(errors_bitmask_hex_text_sensor_, "Offline");
   this->publish_state_(cell_count_real_sensor_, NAN);
   this->publish_state_(cell_voltage_min_sensor_, NAN);
   this->publish_state_(cell_voltage_max_sensor_, NAN);
