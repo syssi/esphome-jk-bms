@@ -56,7 +56,7 @@ inline int g_flash_writes = 0;
 struct ESPPreferenceObject {
   uint32_t key{0};
   template<typename T> bool save(const T *v) { auto *b = (const uint8_t *) v; g_flash[key] = {b, b + sizeof(T)}; g_flash_writes++; return true; }
-  template<typename T> bool load(T *v) { if (!g_flash.count(key)) return false; memcpy(v, g_flash[key].data(), sizeof(T)); return true; }
+  template<typename T> bool load(T *v) { if (!g_flash.count(key) || g_flash[key].size() != sizeof(T)) return false; memcpy(v, g_flash[key].data(), sizeof(T)); return true; }
 };
 struct Preferences { template<typename T> ESPPreferenceObject make_preference(uint32_t key, bool) { return {key}; } };
 inline Preferences g_preferences, *global_preferences = &g_preferences;

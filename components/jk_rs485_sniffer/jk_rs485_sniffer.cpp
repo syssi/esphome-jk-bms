@@ -291,6 +291,16 @@ const int32_t *JkRS485Sniffer::get_settings_of_first(const JkRS485SnifferDevice 
   return this->devices_.front()->get_settings();
 }
 
+float JkRS485Sniffer::limit_discharge(float total, float normal) {
+  const uint32_t now = millis();
+  for (auto *device : this->devices_) {
+    float seconds_over, current, limit;
+    if (device->get_discharge(&seconds_over, &current, &limit))
+      this->discharge_relief_.add(now, seconds_over, current, limit, total);
+  }
+  return std::isnan(normal) ? normal : this->discharge_relief_.get(now, normal);
+}
+
 void JkRS485Sniffer::write_failed(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address,
                                   const char *reason) {
   char text[140];

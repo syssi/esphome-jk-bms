@@ -1,5 +1,6 @@
 #pragma once
 
+#include "discharge_relief.h"
 #include <deque>
 
 #include "esphome/core/component.h"
@@ -131,6 +132,10 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   // Settings of the first BMS configured, nullptr if it is the one that asks
   const int32_t *get_settings_of_first(const JkRS485SnifferDevice *asking, uint8_t *address) const;
 
+  // Discharge limit for the whole bank: `normal`, or less when a BMS is about to cut off for
+  // overcurrent (see DischargeRelief). To be called every second. Currents in A, positive.
+  float limit_discharge(float total, float normal);
+
   uint32_t get_writes_verified() const { return this->writes_verified_; }
   uint32_t get_writes_retried() const { return this->writes_retried_; }
   uint32_t get_writes_failed() const { return this->writes_failed_; }
@@ -179,6 +184,7 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   uint32_t poll_interval_{750};
   uint32_t bms_poll_gap_{2500};
   uint32_t silence_after_answer_{100};
+  DischargeRelief discharge_relief_;
   uint32_t live_interval_{0};
   uint8_t live_address_{0};      // last BMS asked with a short read
   bool live_waiting_{false};     // its answer has not arrived yet
@@ -286,6 +292,8 @@ class JkRS485SnifferDevice {
   virtual uint8_t get_address() const { return 0xFF; }
   // A write to this register is confirmed by the settings that the BMS reports
   virtual void on_write_verified(uint16_t reg) {}
+  // Seconds over its discharge limit, discharge current and limit (A). False when not known
+  virtual bool get_discharge(float *seconds_over, float *current, float *limit) const { return false; }
   // Settings to compare with those of the other BMSs, nullptr when not known
   virtual const int32_t *get_settings() const { return nullptr; }
   // Change broadcast from another BMS to a register shared by several settings: only the bits

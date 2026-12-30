@@ -31,6 +31,13 @@ def interval(minimum, maximum):
     )
 
 
+def live_interval(value):
+    value = cv.positive_time_period_milliseconds(value)
+    if value.total_milliseconds == 0:  # disabled
+        return value
+    return interval(200, 10000)(value)
+
+
 jk_rs485_sniffer_ns = cg.esphome_ns.namespace("jk_rs485_sniffer")
 
 try:
@@ -71,8 +78,8 @@ CONFIG_SCHEMA = (
             # poll_interval is only useful together with a short silence.
             cv.Optional(CONF_SILENCE_AFTER_ANSWER, default="100ms"): interval(50, 400),
             # Short reads of voltage, current, SOC and alarms of each BMS between the complete
-            # frames, only as master. Disabled unless it is set.
-            cv.Optional(CONF_LIVE_INTERVAL): interval(200, 10000),
+            # frames, only as master. 0s: disabled
+            cv.Optional(CONF_LIVE_INTERVAL, default="0s"): live_interval,
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -120,8 +127,7 @@ async def to_code(config):
     cg.add(var.set_bms_poll_gap(config[CONF_BMS_POLL_GAP]))
     cg.add(var.set_silence_after_answer(config[CONF_SILENCE_AFTER_ANSWER]))
 
-    if CONF_LIVE_INTERVAL in config:
-        cg.add(var.set_live_interval(config[CONF_LIVE_INTERVAL]))
+    cg.add(var.set_live_interval(config[CONF_LIVE_INTERVAL]))
 
     if CONF_TALK_PIN in config:
        talk_pin = await cg.gpio_pin_expression(config[CONF_TALK_PIN])

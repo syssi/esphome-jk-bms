@@ -525,6 +525,7 @@ void JkRS485Bms::publish_cell_extra_resistance_(bool available) {
 // Used by the complete frame and by the short reads, so that both always publish the same way
 void JkRS485Bms::publish_electrical_values_(float voltage, float current) {
   this->publish_state_(this->battery_voltage_sensor_, voltage);
+  this->last_current_ = current;
   this->publish_state_(this->battery_current_sensor_, current);
   // The power reported by the BMS is unsigned
   const float power = voltage * current;
@@ -621,6 +622,8 @@ void JkRS485Bms::on_write_verified(uint16_t reg) {
     this->settings_accepted_[(reg - 0x1000) / 4] = true;
   } else if (reg == 0x1114) {
     this->settings_accepted_[SETTING_SWITCHES] = true;
+  } else if (reg == 0x1504) {
+    this->settings_accepted_[SETTING_TIMES] = true;
   }
 }
 
@@ -631,7 +634,14 @@ void JkRS485Bms::watch_settings_() {
     return;
   bool steady = true;
   for (uint8_t i = 0; i < WATCHED_SETTINGS; i++) {
-    const int32_t value = i == SETTING_SWITCHES ? this->switches_register_raw_ & SWITCHES_MASK : this->settings_raw_[i];
+    int32_t value;
+    if (i == SETTING_SWITCHES) {
+      value = this->switches_register_raw_ & SWITCHES_MASK;
+    } else if (i == SETTING_TIMES) {
+      value = this->device_info_ok_ ? this->times_register_raw_ : SETTING_UNKNOWN;
+    } else {
+      value = this->settings_raw_[i];
+    }
     // A damaged frame can pass the 8-bit sum: a value counts once it is read twice in a row
     if (value == this->settings_last_[i]) {
       this->settings_steady_[i] = value;
@@ -654,7 +664,8 @@ void JkRS485Bms::watch_settings_() {
     std::string changed;
     for (uint8_t i = 0; i < WATCHED_SETTINGS; i++) {
       const bool confirmed = this->settings_last_[i] == this->settings_steady_[i];
-      if (first_time || (this->settings_accepted_[i] && confirmed)) {
+      const bool new_times = i == SETTING_TIMES && this->settings_saved_.value[i] == SETTING_UNKNOWN;
+      if (first_time || new_times || (this->settings_accepted_[i] && confirmed)) {
         save |= this->settings_saved_.value[i] != this->settings_steady_[i];
         this->settings_saved_.value[i] = this->settings_steady_[i];
         this->settings_accepted_[i] = false;
@@ -1645,8 +1656,20 @@ void JkRS485Bms::setup() {
   }
   if (this->settings_changed_text_sensor_ != nullptr) {
     this->settings_pref_ = global_preferences->make_preference<SavedSettings>(0x4A4B5300UL + this->address_, true);
-    if (!this->settings_pref_.load(&this->settings_saved_))
-      this->settings_saved_.version = 0;
+    if (!this->settings_pref_.load(&this->settings_saved_)) {
+      // A copy without the times, of a previous version, is still good
+      struct {
+        uint32_t version;
+        int32_t value[SETTING_TIMES];
+      } previous{};
+      auto pref = global_preferences->make_preference<decltype(previous)>(0x4A4B5300UL + this->address_, true);
+      this->settings_saved_ = {};
+      if (pref.load(&previous) && previous.version == SETTINGS_VERSION) {
+        this->settings_saved_.version = SETTINGS_VERSION;
+        std::copy(std::begin(previous.value), std::end(previous.value), this->settings_saved_.value);
+      }
+      this->settings_saved_.value[SETTING_TIMES] = SETTING_UNKNOWN;
+    }
   }
 }
 

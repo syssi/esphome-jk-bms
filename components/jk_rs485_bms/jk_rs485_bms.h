@@ -696,6 +696,12 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   void on_jk_rs485_sniffer_data(const uint8_t &origin_address, const uint8_t &frame_type, const std::vector<uint8_t> &data,const std::string &nodes_available) override;
   void on_live_data(const uint8_t *data) override;
   void on_write_verified(uint16_t reg) override;
+  bool get_discharge(float *seconds_over, float *current, float *limit) const override {
+    *seconds_over = this->discharge_overcurrent_.elapsed();
+    *current = -this->last_current_;
+    *limit = this->get_discharge_limit();
+    return this->online_;
+  }
   const int32_t *get_settings() const override { return this->settings_steady_ok_ ? this->settings_steady_ : nullptr; }
 
   void on_safe_shutdown() override;
@@ -799,6 +805,7 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   void publish_alarms_(uint32_t bitmask);
 
   void watch_overcurrent_(float current);
+  float last_current_{0};
   OvercurrentWatch charge_overcurrent_;
   OvercurrentWatch discharge_overcurrent_;
   float overcurrent_left_{NAN};  // last published

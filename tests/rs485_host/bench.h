@@ -14,7 +14,7 @@ enum Live { ANSWERS, SILENT, REFUSES, CUT, DAMAGED, OTHER_MAP };
 struct Fake {
   Live live{ANSWERS}; bool alive{true}; bool full{true};
   uint32_t mv{53000}, alarms{0}; int32_t ma{-10000}; uint8_t soc{50};
-  uint32_t settings[80]{}; bool ignore_writes{false}; int live_asked{0};
+  uint32_t settings[80]{}; bool ignore_writes{false}; uint16_t times{0}; int live_asked{0};
 };
 static std::map<int, Fake> bms;
 static std::deque<std::pair<uint32_t, uint8_t>> in_flight;
@@ -58,12 +58,14 @@ void bus_tx(const Bytes &f) {
   auto &b = bms[a];
   if (f[2] != 0x16) {
     const int at = ((f[2] - 0x10) << 8 | f[3]) / 4;
-    if (!b.ignore_writes) b.settings[at] = f[6] == 2 ? f[7] << 8 | f[8] : uint32_t(f[7]) << 24 | f[8] << 16 | f[9] << 8 | f[10];
+    if (f[2] == 0x15) b.times = f[7] << 8 | f[8];
+    else if (!b.ignore_writes) b.settings[at] = f[6] == 2 ? f[7] << 8 | f[8] : uint32_t(f[7]) << 24 | f[8] << 16 | f[9] << 8 | f[10];
     return answer(with_crc(Bytes(f.begin(), f.begin() + 6)), 30);
   }
   const int type = f[3] == 0x1E ? 1 : f[3] == 0x20 ? 2 : 3;
   Bytes r(300, 0); r[0] = 0x55; r[1] = 0xAA; r[2] = 0xEB; r[3] = 0x90; r[4] = type; r[300 - 1] = 0;
   if (type == 1) { b.settings[27] = 16; for (int i = 0; i < 70; i++) le32(r, 6 + 4 * i, b.settings[i]); r[270] = a; }
+  if (type == 3) { r[266] = b.times >> 8; r[267] = b.times; }
   if (type == 2) {
     for (int c = 0; c < 16; c++) {  // cell 3: 0.4 mOhm more than the others
       const int cell = 3300 + b.ma / 5000 + (c == 2 ? b.ma * 4 / 10000 : 0); r[6 + 2 * c] = cell; r[7 + 2 * c] = cell >> 8;

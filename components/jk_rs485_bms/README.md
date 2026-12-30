@@ -166,7 +166,7 @@ jk_rs485_bms:
 | `poll_interval` | `750ms` | 100 ms to 5 s | Shortest time between two requests, to any BMS |
 | `bms_poll_gap` | `2500ms` | 500 ms to 10 s | Shortest time between two requests to the same BMS |
 | `silence_after_answer` | `100ms` | 50 to 400 ms | Silence left on the bus after a complete answer. Raise it if requests stay unanswered |
-| `live_interval` | disabled | 200 ms to 10 s | Short reads between the complete answers, see below |
+| `live_interval` | `0s` (disabled) | 200 ms to 10 s | Short reads between the complete answers, see below |
 | `rx_timeout` | | | No longer used. Accepted so that old configurations stay valid |
 
 #### Short reads (`live_interval`)
@@ -206,7 +206,7 @@ binary_sensor:
       name: overcurrent warning
 ```
 
-It is an estimate, because JK does not document how it counts. It is on the safe side: a dip shorter than 2 s does not restart the count. The faster the current is read the better, see `live_interval`. In lambdas, `id(bms0).get_discharge_overcurrent_time()` gives the seconds over the limit and `id(bms0).get_discharge_limit()` the limit in A, to reduce the discharge in time. The class `DischargeRelief` of `overcurrent_watch.h` calculates the limit for the whole bank.
+It is an estimate, because JK does not document how it counts. It is on the safe side: a dip shorter than 2 s does not restart the count. The faster the current is read the better, see `live_interval`. To reduce the discharge in time, call `id(sniffer0).limit_discharge(total, normal)` every second, with the present and the usual maximum discharge current of the whole bank. It returns the usual maximum, or less after 5 s over the limit of any BMS: enough to bring it to 85 %. It is kept for a minute and then given back little by little. The inverter needs another source for the rest of the load.
 
 ### Watch of the settings
 
@@ -226,7 +226,7 @@ button:
       - lambda: id(bms1).accept_settings();
 ```
 
-They say `OK`, or for example `max discharging current 75 A (was 90 A)`. The copy is saved the first time that the settings are read. A change made from the ESP or Home Assistant updates it once verified, so only the ones made elsewhere (JK app, another master, an update of the BMS) are reported. A value has to be read twice in a row. `accept_settings()` saves the present ones as good. The charge and float times (RCV and RFV time) are not watched.
+They say `OK`, or for example `max discharging current 75 A (was 90 A)`. The copy is saved the first time that the settings are read. A change made from the ESP or Home Assistant updates it once verified, so only the ones made elsewhere (JK app, another master, an update of the BMS) are reported. A value has to be read twice in a row. `accept_settings()` saves the present ones as good. The charge and float times (RCV and RFV time) are read every 5 minutes only, so a change in them takes longer to appear.
 
 ### The measurement of the connections survives a restart
 

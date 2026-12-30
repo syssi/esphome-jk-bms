@@ -12,9 +12,11 @@ struct SettingName {
   const char *unit;
   uint16_t divisor;
 };
-// Registers 0x1000 to 0x1084, four bytes each, and the switches of 0x1114
-static const uint8_t WATCHED_SETTINGS = 35;
-static const uint8_t SETTING_CAPACITY = 31, SETTING_SWITCHES = 34;
+// Registers 0x1000 to 0x1084, four bytes each, the switches of 0x1114 and the times of 0x1504
+static const uint8_t WATCHED_SETTINGS = 36;
+static const uint8_t SETTING_CAPACITY = 31, SETTING_SWITCHES = 34, SETTING_TIMES = 35;
+// The times come in another frame, asked for every few minutes
+static const int32_t SETTING_UNKNOWN = -1;
 static const uint16_t SWITCHES_MASK = 0x03FF;
 static const SettingName SETTING_NAMES[WATCHED_SETTINGS] = {
     {"smart sleep voltage", "V", 1000},
@@ -52,6 +54,7 @@ static const SettingName SETTING_NAMES[WATCHED_SETTINGS] = {
     {"short circuit delay", "us", 1},
     {"balance starting voltage", "V", 1000},
     {"switches", "", 1},
+    {"charge and float times", "", 1},
 };
 static const char *const SWITCH_NAMES[10] = {
     "heating",       "disable temperature sensors", "GPS heartbeat",      "port selection",     "display always on",
@@ -72,6 +75,20 @@ inline void append_difference(std::string &list, uint8_t index, int32_t value, i
       list += "; ";
     list += text;
   };
+  if (index == SETTING_TIMES) {
+    if (value == SETTING_UNKNOWN || other == SETTING_UNKNOWN)
+      return;
+    // Charge time in the high byte and float time in the low one, 0.1 h each
+    for (const uint8_t shift : {8, 0}) {
+      const int now = (value >> shift) & 0xFF, before = (other >> shift) & 0xFF;
+      char text[64];
+      snprintf(text, sizeof(text), "request %s voltage time %g h (%s %g h)", shift == 8 ? "charge" : "float", now / 10.0,
+               label, before / 10.0);
+      if (now != before)
+        add(text);
+    }
+    return;
+  }
   if (index != SETTING_SWITCHES) {
     if (value != other)
       add(std::string(SETTING_NAMES[index].name) + " " + setting_to_string(index, value) + " (" + label + " " +

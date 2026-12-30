@@ -65,7 +65,22 @@ int main() {
   { CellExtraResistance r; CellExtraResistance::Saved bad{1, 16, NAN, {}}; const bool nan = r.restore(bad); bad.weight = 1000; bad.cells = 200; const bool cells = r.restore(bad); bad.cells = 16; bad.sum[3] = INFINITY;
     check("damaged copies are not used", !nan && !cells && !r.restore(bad)); }
   measure_connections = false;
-  { DischargeRelief r; uint32_t t = 1000; const auto step = [&](float over, float a, float total) { t += 1000; r.add(t, over, a, 90, total); return r.get(t, 160); };
+  g_flash.clear(); g_flash_writes = 0;
+  { Bench b(2, 0, [](int, Fake &f) { f.times = 0x020F; }); b.run(120000); auto &x = b.u[0]; auto &f = bms[1];
+    check("times: saved once, both the same", x.changed.state == "OK" && b.u[1].different.state == "OK" && g_flash_writes <= 4);
+    f.times = 0x0A0F; b.run(700000);
+    check("charge time changed elsewhere", x.changed.state == "request charge voltage time 1 h (was 0.2 h)" && b.u[1].different.state == "request charge voltage time 0.2 h (BMS 1: 1 h)");
+    b.hub.handle_bms2sniffer_switch_or_number_uint16_event(1, 0x15, 0x04, 0x020A, 0xFFFF); b.run(120000);
+    check("times changed from here: not reported", f.times == 0x020A && x.changed.state == "OK"); }
+  { auto &copy = g_flash[0x4A4B5301]; copy.resize(4 + 35 * 4); int32_t old = 88000; memcpy(&copy[4 + 14 * 4], &old, 4);
+    Bench b(1, 0, [](int, Fake &f) { f.times = 0x020A; }); b.run(120000);
+    check("a copy of the version without times is kept", b.u[0].changed.state == "max discharging current 90 A (was 88 A)" && g_flash[0x4A4B5301].size() == 4 + 36 * 4); }
+  { Bench b(2, 500); b.run(20000); const auto seconds = [&](int n) { float v = 0; for (int i = 0; i < n; i++) { b.run(1000); v = b.hub.limit_discharge(165, 150); } return v; };
+    check("limit of the whole bank: the usual one", seconds(3) == 150);
+    bms[2].ma = -96000; const float early = seconds(3), then = seconds(6);
+    check("lower when one of them is over its limit", early == 150 && std::fabs(then - 165 * 0.85f * 90 / 96) < 0.5f);
+    bms[2].alive = false; b.run(70000); check("given back with the BMS disconnected", seconds(80) == 150 && std::isnan(b.hub.limit_discharge(100, NAN))); }
+  { jk_rs485_sniffer::DischargeRelief r; uint32_t t = 1000; const auto step = [&](float over, float a, float total) { t += 1000; r.add(t, over, a, 90, total); return r.get(t, 160); };
     check("discharge limit: normal until 5 s over the limit", step(0, 50, 90) == 160 && step(4, 98, 170) == 160);
     const float cut = step(5, 100, 170); check("then the BMS is brought to 85 % of its limit", std::fabs(cut - 170 * 0.765f) < 0.01f);
     bool held = true; for (int i = 0; i < 59; i++) held &= step(0, 76, 130) == cut;
