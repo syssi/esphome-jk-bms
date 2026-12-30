@@ -73,6 +73,16 @@ between them.
 * EK-24S10EB (NEEY 10A Smart Active Balancer), hw HW-1.1.5, sw SW-1.1.1, (reported by [@chipsi](https://github.com/syssi/esphome-jk-bms/discussions/487#discussioncomment-9013069))
 * EK-24S20EB (NEEY/EnerKey 20A Smart Active Balancer), hw HW-1.8.0, sw ZL-1.8.2, (reported by [@DominusPave](https://github.com/syssi/esphome-jk-bms/issues/1092))
 
+## JK-PB on the internal RS485 bus
+
+The internal RS485 bus (`RS485-2`) is available on the two rightmost RJ45 ports of the JK-PB. These ports are used to link
+multiple battery banks and let their BMSs communicate with each other.
+
+To read and control several JK-PB BMSs with one ESP through their internal RS485 bus, see these projects, maintained separately:
+
+* [txubelaxu/esphome-jk-bms](https://github.com/txubelaxu/esphome-jk-bms): fork with the `jk_rs485_bms` and `jk_rs485_sniffer` components
+* [Sleeper85/esphome-yambms](https://github.com/Sleeper85/esphome-yambms): combines several BMSs and talks to the inverter over CAN bus
+
 ## Requirements
 
 * [ESPHome 2026.1.0 or higher](https://github.com/esphome/esphome/releases).
