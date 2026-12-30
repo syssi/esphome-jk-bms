@@ -516,6 +516,95 @@ void JkRS485Bms::publish_cell_extra_resistance_(bool available) {
   this->publish_state_(this->cell_extra_resistance_max_cell_number_sensor_, max_cell > 0 ? (float) max_cell : NAN);
 }
 
+// Used by the complete frame and by the short reads, so that both always publish the same way
+void JkRS485Bms::publish_electrical_values_(float voltage, float current) {
+  this->publish_state_(this->battery_voltage_sensor_, voltage);
+  this->publish_state_(this->battery_current_sensor_, current);
+  // The power reported by the BMS is unsigned
+  const float power = voltage * current;
+  this->publish_state_(this->battery_power_sensor_, power);
+  this->publish_state_(this->battery_power_charging_sensor_, std::max(0.0f, power));               // 500W vs 0W -> 500W
+  this->publish_state_(this->battery_power_discharging_sensor_, std::abs(std::min(0.0f, power)));  // -500W vs 0W -> 500W
+}
+
+void JkRS485Bms::publish_alarms_(uint32_t bitmask) {
+  binary_sensor::BinarySensor *const alarms[24] = {
+      this->alarm_wireres_binary_sensor_,  // bit 0
+      this->alarm_mosotp_binary_sensor_,  // bit 1
+      this->alarm_cellquantity_binary_sensor_,  // bit 2
+      this->alarm_cursensorerr_binary_sensor_,  // bit 3
+      this->alarm_cellovp_binary_sensor_,  // bit 4
+      this->alarm_batovp_binary_sensor_,  // bit 5
+      this->alarm_chocp_binary_sensor_,  // bit 6
+      this->alarm_chscp_binary_sensor_,  // bit 7
+      this->alarm_chotp_binary_sensor_,  // bit 8
+      this->alarm_chutp_binary_sensor_,  // bit 9
+      this->alarm_cpuauxcommuerr_binary_sensor_,  // bit 10
+      this->alarm_celluvp_binary_sensor_,  // bit 11
+      this->alarm_batuvp_binary_sensor_,  // bit 12
+      this->alarm_dchocp_binary_sensor_,  // bit 13
+      this->alarm_dchscp_binary_sensor_,  // bit 14
+      this->alarm_dchotp_binary_sensor_,  // bit 15
+      this->alarm_chargemos_binary_sensor_,  // bit 16
+      this->alarm_dischargemos_binary_sensor_,  // bit 17
+      this->alarm_gpsdisconneted_binary_sensor_,  // bit 18
+      this->alarm_modifypwdintime_binary_sensor_,  // bit 19
+      this->alarm_dischargeonfailed_binary_sensor_,  // bit 20
+      this->alarm_batteryovertemp_binary_sensor_,  // bit 21
+      this->alarm_temperaturesensoranomaly_binary_sensor_,  // bit 22
+      this->alarm_plcmoduleanomaly_binary_sensor_,  // bit 23
+  };
+  this->battery_total_alarms_count_ = 0;
+  this->battery_total_alarms_active_ = 0;
+  for (uint8_t bit = 0; bit < 24; bit++) {
+    this->publish_alarm_state_(alarms[bit], (bitmask >> bit) & 1);
+  }
+  // A float holds 24 bits exactly: with bits 24-31 set, use errors_bitmask() for the exact value
+  this->errors_bitmask_ = bitmask;
+  // Alarms 24 to 28 have no binary sensor of their own, but they are alarms too
+  for (uint8_t bit = 24; bit < ERRORS_SIZE; bit++) {
+    this->battery_total_alarms_count_++;
+    this->battery_total_alarms_active_ += (bitmask >> bit) & 1;
+  }
+  this->publish_state_(this->errors_bitmask_sensor_, (float) bitmask);
+  // A float only holds 24 bits exactly: this one keeps the 32. Same key and format as jk_bms_ble
+  char errors_bitmask_hex[11];  // "0x", 8 digits and the end
+  snprintf(errors_bitmask_hex, sizeof(errors_bitmask_hex), "0x%08X", (unsigned) bitmask);
+  this->publish_state_(this->errors_bitmask_hex_text_sensor_, errors_bitmask_hex);
+  this->publish_state_(this->errors_text_sensor_, this->error_bits_to_string_(bitmask));
+  this->publish_state_(this->battery_total_alarms_count_sensor_, (float) this->battery_total_alarms_count_);
+  this->publish_state_(this->battery_total_alarms_active_sensor_, (float) this->battery_total_alarms_active_);
+}
+
+// Answer to a short read (see LIVE_BLOCK_ADDRESS). It only refreshes a BMS that is online thanks to
+// its complete frames: it never brings one online nor keeps it so.
+void JkRS485Bms::on_live_data(const uint8_t *data) {
+  if (this->protocol_version_ != PROTOCOL_VERSION_JK02_32S || !this->online_)
+    return;
+  const auto u32 = [data](size_t at) {
+    return (uint32_t(data[at]) << 24) | (uint32_t(data[at + 1]) << 16) | (uint32_t(data[at + 2]) << 8) | data[at + 3];
+  };
+  const float voltage = u32(0) / 1000.0f;
+  const float current = (int32_t) u32(8) / 1000.0f;
+  const uint8_t soc = data[23];
+  // Its CRC is right, but a JK with another register map would give other values. The voltage is
+  // compared with the one of the complete frame, a few seconds old at most.
+  if (std::fabs(voltage - this->frame_voltage_) > this->frame_voltage_ * 0.2f ||
+      std::fabs(current) > MAX_PLAUSIBLE_CURRENT || soc > 100) {
+    if (this->live_rejected_ < 5) {  // enough to see it in the log
+      this->live_rejected_++;
+      ESP_LOGW(TAG, "BMS address %02X: short read ignored (%.3f V, %.3f A, %u %%), the complete frame has %.3f V",
+               this->address_, voltage, current, (unsigned) soc, this->frame_voltage_);
+    }
+    return;
+  }
+  this->publish_electrical_values_(voltage, current);
+  this->publish_state_(this->battery_capacity_state_of_charge_sensor_, (float) soc);
+  const uint32_t alarms = u32(16);
+  if (alarms != this->errors_bitmask_)
+    this->publish_alarms_(alarms);
+}
+
 void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
 
 
@@ -733,7 +822,7 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
 
   // 118 [144=118+26]  4   0x03 0xD0 0x00 0x00    Battery voltage       0.001        V
   float battery_voltage =  uint32_to_float(&data[118+offset]) / 1000.0f; //(float) jk_get_32bit(118 + offset) * 0.001f;
-  this->publish_state_(this->battery_voltage_sensor_, battery_voltage);
+  this->frame_voltage_ = battery_voltage;
   this->voltage_ok_ = !std::isnan(battery_voltage) && !std::isinf(battery_voltage);
   //ESP_LOGD(TAG, " BATTERY VOLTAGE 144: %f", battery_voltage);
 
@@ -741,16 +830,8 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // 122   4   0x00 0x00 0x00 0x00    Battery power         0.001        W
   // 126   4   0x00 0x00 0x00 0x00    Charge current        0.001        A
   float current = int32_to_float(&data[126+offset]) / 1000.0f;
-  this->publish_state_(this->battery_current_sensor_, current);
+  this->publish_electrical_values_(battery_voltage, current);
   this->update_cell_extra_resistance_(data, offset, cell_count_real);
-
-  // Don't use byte 122 because it's unsigned
-  // float power = (float) ((int32_t) jk_get_32bit(122 + offset)) * 0.001f;
-  float power = battery_voltage * current;
-  this->publish_state_(this->battery_power_sensor_, power);
-  this->publish_state_(this->battery_power_charging_sensor_, std::max(0.0f, power));  // 500W vs 0W -> 500W
-  this->publish_state_(this->battery_power_discharging_sensor_,
-                       std::abs(std::min(0.0f, power)));  // -500W vs 0W -> 500W
 
   // 130 [156 = 130+26]   2   0xBE 0x00              Temperature Sensor 1  0.1          °C
   temp_param_value=int16_to_float(&data[130+offset]) / 10.0f;
@@ -770,16 +851,6 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // AlarmChOCP                  64  (0:normal | 1:alarm)
   // AlarmChSCP                  128 (0:normal | 1:alarm)
   if (frame_version == FRAME_VERSION_JK02_32S) {
-    this->battery_total_alarms_count_ = 0;
-    this->battery_total_alarms_active_ = 0;
-    this->publish_alarm_state_(this->alarm_wireres_binary_sensor_, this->check_bit_of_byte_(data[134 + offset], 0));
-    this->publish_alarm_state_(this->alarm_mosotp_binary_sensor_, this->check_bit_of_byte_(data[134 + offset], 1));
-    this->publish_alarm_state_(this->alarm_cellquantity_binary_sensor_, this->check_bit_of_byte_(data[134 + offset], 2));
-    this->publish_alarm_state_(this->alarm_cursensorerr_binary_sensor_, this->check_bit_of_byte_(data[134 + offset], 3));
-    this->publish_alarm_state_(this->alarm_cellovp_binary_sensor_, this->check_bit_of_byte_(data[134 + offset], 4));
-    this->publish_alarm_state_(this->alarm_batovp_binary_sensor_, this->check_bit_of_byte_(data[134 + offset], 5));
-    this->publish_alarm_state_(this->alarm_chocp_binary_sensor_, this->check_bit_of_byte_(data[134 + offset], 6));
-    this->publish_alarm_state_(this->alarm_chscp_binary_sensor_, this->check_bit_of_byte_(data[134 + offset], 7));
 
     /*    ESP_LOGI(TAG, "alarm_WireRes_binary_sensor_:                  %d", this->check_bit_of_byte_(data[134 + offset], 0));
         ESP_LOGI(TAG, "alarm_MosOTP_binary_sensor_:                   %d", this->check_bit_of_byte_(data[134 + offset], 1));
@@ -832,17 +903,6 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // AlarmDchOCP                 32  (0:normal | 1:alarm)
   // AlarmDchSCP                 64  (0:normal | 1:alarm)
   // AlarmDchOTP                 128 (0:normal | 1:alarm)
-  if (frame_version == FRAME_VERSION_JK02_32S) {
-    this->publish_alarm_state_(this->alarm_chotp_binary_sensor_, this->check_bit_of_byte_(data[135 + offset], 0));
-    this->publish_alarm_state_(this->alarm_chutp_binary_sensor_, this->check_bit_of_byte_(data[135 + offset], 1));
-    this->publish_alarm_state_(this->alarm_cpuauxcommuerr_binary_sensor_, this->check_bit_of_byte_(data[135 + offset], 2));
-    this->publish_alarm_state_(this->alarm_celluvp_binary_sensor_, this->check_bit_of_byte_(data[135 + offset], 3));
-    this->publish_alarm_state_(this->alarm_batuvp_binary_sensor_, this->check_bit_of_byte_(data[135 + offset], 4));
-    this->publish_alarm_state_(this->alarm_dchocp_binary_sensor_, this->check_bit_of_byte_(data[135 + offset], 5));
-    this->publish_alarm_state_(this->alarm_dchscp_binary_sensor_, this->check_bit_of_byte_(data[135 + offset], 6));
-    this->publish_alarm_state_(this->alarm_dchotp_binary_sensor_, this->check_bit_of_byte_(data[135 + offset], 7));
-
-  }
   // 136 [162]   2   0xD2        Alarms      bit
   // AlarmChargeMOS              1   (0:normal | 1:alarm)
   // AlarmDischargeMOS           2   (0:normal | 1:alarm)
@@ -852,16 +912,6 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // BatteryOverTemp             32  (0:normal | 1:alarm)
   // TemperatureSensorAnomaly    64  (0:normal | 1:alarm)
   // PLCModuleAnomaly            128 (0:normal | 1:alarm)
-  if (frame_version == FRAME_VERSION_JK02_32S) {
-    this->publish_alarm_state_(this->alarm_chargemos_binary_sensor_, this->check_bit_of_byte_(data[136 + offset], 0));
-    this->publish_alarm_state_(this->alarm_dischargemos_binary_sensor_, this->check_bit_of_byte_(data[136 + offset], 1));
-    this->publish_alarm_state_(this->alarm_gpsdisconneted_binary_sensor_, this->check_bit_of_byte_(data[136 + offset], 2));
-    this->publish_alarm_state_(this->alarm_modifypwdintime_binary_sensor_, this->check_bit_of_byte_(data[136 + offset], 3));
-    this->publish_alarm_state_(this->alarm_dischargeonfailed_binary_sensor_, this->check_bit_of_byte_(data[136 + offset], 4));
-    this->publish_alarm_state_(this->alarm_batteryovertemp_binary_sensor_, this->check_bit_of_byte_(data[136 + offset], 5));
-    this->publish_alarm_state_(this->alarm_temperaturesensoranomaly_binary_sensor_, this->check_bit_of_byte_(data[136 + offset], 6));
-    this->publish_alarm_state_(this->alarm_plcmoduleanomaly_binary_sensor_, this->check_bit_of_byte_(data[136 + offset], 7));
-  }
 
   if (frame_version == FRAME_VERSION_JK02_32S) {
 
@@ -870,19 +920,7 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
     //raw_errors_bitmask = (((uint16_t(data[136 + offset]) << 0) | (uint16_t(data[137 + offset]) << 8)) << 16) | raw_errors_bitmask;
     uint32_t raw_errors_bitmask = (uint32_t(data[134 + 3 + offset])<<24) | (uint32_t(data[134 + 2 + offset])<<16) | (uint32_t(data[134 + 1 + offset])<<8) | (uint32_t(data[134 + 0 + offset])<<0);
     //ESP_LOGD(TAG, "raw_errors_bitmask: %s",uint32_to_binary(raw_errors_bitmask).c_str());
-    // A float holds 24 bits exactly: with bits 24-31 set, use errors_bitmask() for the exact value
-    this->errors_bitmask_ = raw_errors_bitmask;
-    // Alarms 24 to 28 have no binary sensor of their own, but they are alarms too
-    for (uint8_t bit = 24; bit < ERRORS_SIZE; bit++) {
-      this->battery_total_alarms_count_++;
-      this->battery_total_alarms_active_ += (raw_errors_bitmask >> bit) & 1;
-    }
-    this->publish_state_(this->errors_bitmask_sensor_, (float) raw_errors_bitmask);
-    // A float only holds 24 bits exactly: this one keeps the 32. Same key and format as jk_bms_ble
-    char errors_bitmask_hex[11];  // "0x", 8 digits and the end
-    snprintf(errors_bitmask_hex, sizeof(errors_bitmask_hex), "0x%08X", (unsigned) raw_errors_bitmask);
-    this->publish_state_(this->errors_bitmask_hex_text_sensor_, errors_bitmask_hex);
-    this->publish_state_(this->errors_text_sensor_, this->error_bits_to_string_(raw_errors_bitmask));
+    this->publish_alarms_(raw_errors_bitmask);
   }
 
   // 138 [164=138+26]  2   0x00 0x00              Balance current      0.001         A
@@ -1066,10 +1104,6 @@ void JkRS485Bms::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
   // ESP_LOGI(TAG, "RUNTIME SENSOR FORMATED: %s", this->total_runtime_formatted_text_sensor_);
   //  299   1   0xCD                   CHECKSUM
 
-  if (frame_version == FRAME_VERSION_JK02_32S) {
-    this->publish_state_(this->battery_total_alarms_count_sensor_, (float) this->battery_total_alarms_count_);
-    this->publish_state_(this->battery_total_alarms_active_sensor_, (float) this->battery_total_alarms_active_);
-  }
   this->status_notification_received_ = true;
   this->trigger_bms2sniffer_event("WORKING ! #####",02);  
 }

@@ -23,6 +23,7 @@ uart:
 jk_rs485_sniffer:
   - id: sniffer0
     uart_id: uart_0
+    live_interval: 500ms
 
 jk_rs485_bms:
   - id: bms1

@@ -15,11 +15,17 @@ cxx="g++ -std=gnu++20 -g -O1 -fsanitize=address,undefined -w -I$here/stubs -I$co
   $cxx "$here/test_polling.cpp" "$comp"/jk_rs485_sniffer/*.cpp -o "$out/p"
   "$out/p" > "$out/p.txt" 2>&1
 ) & polling=$!
+(
+  $cxx "$here/test_live.cpp" "$comp"/jk_rs485_sniffer/*.cpp "$comp"/jk_rs485_bms/*.cpp \
+    "$comp"/jk_rs485_bms/number/*.cpp "$comp"/jk_rs485_bms/switch/*.cpp -o "$out/l"
+  "$out/l" > "$out/l.txt" 2>&1
+) & live=$!
 status=0
 $cxx "$here/test_rs485.cpp" "$comp"/jk_rs485_sniffer/*.cpp "$comp"/jk_rs485_bms/*.cpp \
   "$comp"/jk_rs485_bms/number/*.cpp "$comp"/jk_rs485_bms/switch/*.cpp -o "$out/t"
 "$out/t" "$(factor CONF_SHORT_CIRCUIT_PROTECTION_DELAY)" "$(factor CONF_PRECHARGING_TIME_FROM_DISCHARGE)" || status=1
 wait $rx || status=1
 wait $polling || status=1
-cat "$out/rx.txt" "$out/p.txt"
+wait $live || status=1
+cat "$out/rx.txt" "$out/p.txt" "$out/l.txt"
 exit $status

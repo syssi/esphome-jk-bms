@@ -691,6 +691,7 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   void setup() override;
 
   void on_jk_rs485_sniffer_data(const uint8_t &origin_address, const uint8_t &frame_type, const std::vector<uint8_t> &data,const std::string &nodes_available) override;
+  void on_live_data(const uint8_t *data) override;
 
   void update() override;
 
@@ -742,6 +743,8 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   int32_t settings_raw_[34]{};  // registers 0x1000 to 0x1084 as last read from the BMS
   bool cellinfo_ok_{false};
   bool voltage_ok_{false};
+  float frame_voltage_{0.0f};  // of the last complete frame
+  uint8_t live_rejected_{0};
   bool soc_ok_{false};
   bool device_info_ok_{false};
   uint16_t switches_register_raw_{0};  // register 0x1114 as last read from the BMS
@@ -764,6 +767,8 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   void publish_state_(JkRS485BmsNumber *number, float value);  
   void publish_state_(text_sensor::TextSensor *text_sensor, const std::string &state);
   void publish_alarm_state_(binary_sensor::BinarySensor *binary_sensor, const bool &state);  
+  void publish_electrical_values_(float voltage, float current);
+  void publish_alarms_(uint32_t bitmask);
   void publish_device_unavailable_();
   void reset_status_online_tracker_();
   void track_status_online_();

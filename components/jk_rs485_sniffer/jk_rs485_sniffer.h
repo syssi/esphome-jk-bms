@@ -24,6 +24,12 @@ enum ProtocolVersion {
 
 class JkRS485SnifferDevice;
 
+// Part of the live data of a JK-PB read with the standard Modbus function 03. The JK numbers its
+// registers by byte: 0x1290 voltage, 0x1294 power, 0x1298 current, 0x129C and 0x129E temperatures,
+// 0x12A0 alarms, 0x12A4 balance current, 0x12A6 balance state, 0x12A7 SOC.
+static constexpr uint16_t LIVE_BLOCK_ADDRESS = 0x1290;
+static constexpr uint8_t LIVE_BLOCK_SIZE = 24;
+
 enum class RxResult : uint8_t {
   RX_WAIT,      // nothing complete in the buffer
   RX_CONTINUE,  // bytes consumed, there may be more frames
@@ -60,6 +66,9 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
         rs485_network_node[cont].last_polled_type=0;
         rs485_network_node[cont].missed_requests=0;
         rs485_network_node[cont].scan_attempts=0;
+        rs485_network_node[cont].last_live_sent=0;
+        rs485_network_node[cont].live_misses=0;
+        rs485_network_node[cont].live_works=false;
     }    
     last_master_activity=0;
     last_message_received_acting_as_master=0;
@@ -92,6 +101,8 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   void set_poll_interval(uint32_t ms) { this->poll_interval_ = ms; }
   void set_bms_poll_gap(uint32_t ms) { this->bms_poll_gap_ = ms; }
   void set_silence_after_answer(uint32_t ms) { this->silence_after_answer_ = ms; }
+  // Short reads of the values that change fast, between the polls above. 0: disabled
+  void set_live_interval(uint32_t ms) { this->live_interval_ = ms; }
 
   void handle_bms2sniffer_event(std::uint8_t slave_address, std::string event, std::uint8_t frame_type);
 
@@ -125,6 +136,9 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   uint32_t get_frames_received() const { return this->rx_frames_ok_; }
   uint32_t get_frames_damaged() const { return this->rx_truncated_ + this->rx_response_checksum_fail_; }
   uint32_t get_polls_unanswered() const { return this->polls_unanswered_; }
+  // The same for the short reads
+  uint32_t get_live_received() const { return this->live_received_; }
+  uint32_t get_live_unanswered() const { return this->live_unanswered_; }
   const std::string &get_last_failed_write() const { return this->last_failed_write_; }
 
  protected:
@@ -151,6 +165,9 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   bool scan_next_(uint32_t now);
   bool poll_next_(uint32_t now);
   void follow_real_master_(uint32_t now);
+  bool live_next_(uint32_t now);
+  void live_missed_(uint8_t address, bool refused);
+  bool manage_live_answer_(size_t end, RxResult *result);
   uint8_t next_frame_type_(uint8_t node, uint32_t now) const;
   bool is_configured_(uint8_t address) const;
   bool needs_read_back_(uint8_t address, uint8_t frame_type, uint32_t now) const;
@@ -159,6 +176,11 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   uint32_t poll_interval_{750};
   uint32_t bms_poll_gap_{2500};
   uint32_t silence_after_answer_{100};
+  uint32_t live_interval_{0};
+  uint8_t live_address_{0};      // last BMS asked with a short read
+  bool live_waiting_{false};     // its answer has not arrived yet
+  uint32_t live_received_{0};
+  uint32_t live_unanswered_{0};
   bool answered_{false};  // the last request got its whole answer, so nothing else is on its way
   uint8_t last_asked_{0xFF};
   uint8_t poll_address_{0};
@@ -241,6 +263,9 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
      uint32_t last_poll_sent;   // last poll (not the writes), ESP acting as master only
      uint8_t last_polled_type;  // frame type of the last poll
      uint8_t missed_requests;   // consecutive polls without any frame received
+     uint32_t last_live_sent;   // last short read
+     uint8_t live_misses;       // consecutive short reads without answer, up to LIVE_MAX_MISSES
+     bool live_works;           // it has answered one
      uint8_t scan_attempts;     // unanswered searches since it was last available, up to FAST_SCAN_ATTEMPTS
   };
   struct struct_rs485_network_node rs485_network_node[16];
@@ -253,6 +278,8 @@ class JkRS485SnifferDevice {
  public:
   void set_parent(JkRS485Sniffer *parent) { parent_ = parent; }
   virtual void on_jk_rs485_sniffer_data(const uint8_t &origin_address, const uint8_t &frame_type, const std::vector<uint8_t> &data, const std::string &nodes_available) = 0;
+  // Short read: the LIVE_BLOCK_SIZE bytes from register LIVE_BLOCK_ADDRESS, big endian
+  virtual void on_live_data(const uint8_t *data) {}
   virtual uint8_t get_address() const { return 0xFF; }
   // Change broadcast from another BMS to a register shared by several settings: only the bits
   // in mask change, the rest keep the values of this BMS.

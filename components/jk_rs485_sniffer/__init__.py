@@ -21,6 +21,7 @@ CONF_SETTINGS_INTERVAL = "settings_interval"
 CONF_POLL_INTERVAL = "poll_interval"
 CONF_BMS_POLL_GAP = "bms_poll_gap"
 CONF_SILENCE_AFTER_ANSWER = "silence_after_answer"
+CONF_LIVE_INTERVAL = "live_interval"
 
 
 def interval(minimum, maximum):
@@ -69,6 +70,9 @@ CONFIG_SCHEMA = (
             # As master, silence left on the bus once a BMS has answered completely. A lower
             # poll_interval is only useful together with a short silence.
             cv.Optional(CONF_SILENCE_AFTER_ANSWER, default="100ms"): interval(50, 400),
+            # Short reads of voltage, current, SOC and alarms of each BMS between the complete
+            # frames, only as master. Disabled unless it is set.
+            cv.Optional(CONF_LIVE_INTERVAL): interval(200, 10000),
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -115,6 +119,9 @@ async def to_code(config):
     cg.add(var.set_poll_interval(config[CONF_POLL_INTERVAL]))
     cg.add(var.set_bms_poll_gap(config[CONF_BMS_POLL_GAP]))
     cg.add(var.set_silence_after_answer(config[CONF_SILENCE_AFTER_ANSWER]))
+
+    if CONF_LIVE_INTERVAL in config:
+        cg.add(var.set_live_interval(config[CONF_LIVE_INTERVAL]))
 
     if CONF_TALK_PIN in config:
        talk_pin = await cg.gpio_pin_expression(config[CONF_TALK_PIN])

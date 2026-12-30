@@ -78,6 +78,13 @@ static const uint8_t WRITE_MAX_ATTEMPTS = 3;
 static const uint32_t WRITE_SETTLE_TIME_MILLISECONDS = 1000;
 static const uint32_t WRITE_VERIFY_TIMEOUT_MILLISECONDS = 30000;
 
+// Short reads: a BMS that does not answer this many in a row is only asked again after a while.
+// The complete frames are read as always, so nothing is lost with a JK that does not support them.
+static const uint8_t LIVE_MAX_MISSES = 3;
+static const uint32_t LIVE_RETRY_MILLISECONDS = 300000;
+static const size_t LIVE_ANSWER_SIZE = 3 + LIVE_BLOCK_SIZE + 2;
+static const size_t LIVE_REFUSAL_SIZE = 5;  // Modbus exception
+
 static const uint8_t RESPONSE_PREAMBLE[4] = {0x55, 0xAA, 0xEB, 0x90};
 
 // Reversed CRC-16/MODBUS polynomial (0xA001), used below.
@@ -650,6 +657,101 @@ bool JkRS485Sniffer::poll_next_(uint32_t now) {
   return false;
 }
 
+// Short read of the next BMS that is due. It never counts for the availability of the BMS, which
+// depends on the complete frames only.
+bool JkRS485Sniffer::live_next_(uint32_t now) {
+  if (this->live_interval_ == 0)
+    return false;
+  for (uint8_t i = 0; i < 15; i++) {
+    const uint8_t address = 1 + (this->live_address_ + i) % 15;
+    auto &node = this->rs485_network_node[address];
+    const uint32_t interval = node.live_misses >= LIVE_MAX_MISSES ? LIVE_RETRY_MILLISECONDS : this->live_interval_;
+    // Without a complete frame there is nothing to compare the values with
+    if (!node.available || node.last_cell_info_request_received_OK == 0 || !this->is_configured_(address) ||
+        (node.last_live_sent != 0 && now - node.last_live_sent < interval))
+      continue;
+    uint8_t frame[8] = {address, 0x03, LIVE_BLOCK_ADDRESS >> 8, LIVE_BLOCK_ADDRESS & 0xFF, 0, LIVE_BLOCK_SIZE / 2};
+    const uint16_t crc = crc16_c(frame, 6);
+    frame[6] = crc >> 8;
+    frame[7] = crc & 0xFF;
+    this->live_address_ = address;
+    node.last_live_sent = now;
+    this->send_frame_(frame, sizeof(frame), address);
+    this->live_waiting_ = true;
+    return true;
+  }
+  return false;
+}
+
+void JkRS485Sniffer::live_missed_(uint8_t address, bool refused) {
+  auto &node = this->rs485_network_node[address];
+  this->live_waiting_ = false;
+  this->live_unanswered_++;
+  const bool already_paused = node.live_misses >= LIVE_MAX_MISSES;
+  if (refused) {
+    node.live_misses = LIVE_MAX_MISSES;
+  } else if (!already_paused) {
+    node.live_misses++;
+  }
+  if (!already_paused && node.live_misses >= LIVE_MAX_MISSES) {
+    ESP_LOGW(TAG, "Address 0x%02X %s the short reads, using only the complete frames for %u minutes", address,
+             refused ? "refuses" : "does not answer", (unsigned) (LIVE_RETRY_MILLISECONDS / 60000));
+  }
+}
+
+// Looks for the answer to the last short read in the first `end` bytes of rx_buffer_. Returns false
+// when there is none, and *result must be returned otherwise.
+bool JkRS485Sniffer::manage_live_answer_(size_t end, RxResult *result) {
+  const uint8_t *raw = this->rx_buffer_.data();
+  const uint8_t address = this->live_address_;
+  for (size_t i = 0; i < end; i++) {
+    const size_t left = end - i;
+    if (raw[i] != address)
+      continue;
+    const bool refusal = left >= 2 && raw[i + 1] == 0x83;
+    if (!refusal && ((left >= 2 && raw[i + 1] != 0x03) || (left >= 3 && raw[i + 2] != LIVE_BLOCK_SIZE)))
+      continue;
+    const size_t length = refusal ? LIVE_REFUSAL_SIZE : LIVE_ANSWER_SIZE;
+    if (left < length) {
+      if (end < this->rx_buffer_.size())
+        continue;  // cut: another frame follows
+      // Not complete yet. What is before can only be the echo of the request or noise
+      this->discard_rx_(i);
+      *result = RxResult::RX_WAIT;
+      return true;
+    }
+    if (crc16_c(raw + i, length - 2) != ((uint16_t(raw[i + length - 2]) << 8) | raw[i + length - 1]))
+      continue;
+    this->live_waiting_ = false;
+    this->answered_ = true;
+    if (refusal) {
+      this->discard_rx_(i);
+      this->consume_rx_(length);
+      this->live_missed_(address, true);
+      *result = RxResult::RX_CONTINUE;
+      return true;
+    }
+    uint8_t data[LIVE_BLOCK_SIZE];
+    memcpy(data, raw + i + 3, sizeof(data));
+    this->discard_rx_(i);
+    this->consume_rx_(length);
+    this->live_received_++;
+    auto &node = this->rs485_network_node[address];
+    node.live_misses = 0;
+    if (!node.live_works) {
+      node.live_works = true;
+      ESP_LOGI(TAG, "Address 0x%02X answers the short reads", address);
+    }
+    for (auto *device : this->devices_) {
+      if (device->get_address() == address)
+        device->on_live_data(data);
+    }
+    *result = RxResult::RX_RESPONSE;
+    return true;
+  }
+  return false;
+}
+
 bool JkRS485Sniffer::is_configured_(uint8_t address) const {
   return this->devices_.empty() || std::any_of(this->devices_.begin(), this->devices_.end(),
                                                [address](auto *device) { return device->get_address() == address; });
@@ -765,6 +867,9 @@ void JkRS485Sniffer::loop() {
       now - this->last_message_received_acting_as_master <= SILENCE_BEFORE_REUSING_NETWORK_ACTING_AS_MASTER)
     return;
 
+  if (this->live_waiting_)
+    this->live_missed_(this->live_address_, false);
+
   // Writes go before any poll but, as master, they take turns: a long burst of writes would
   // leave the BMSs unread until they count as offline.
   const bool poll_turn = this->act_as_master && this->last_sent_was_write_;
@@ -784,7 +889,8 @@ void JkRS485Sniffer::loop() {
     ESP_LOGI(TAG, "NO JK MASTER DETECTED IN THE NETWORK. ESP WILL ACT AS MASTER");
   }
 
-  if ((poll_turn && this->poll_next_(now)) || this->scan_next_(now) || this->poll_next_(now))
+  if ((poll_turn && this->poll_next_(now)) || this->scan_next_(now) || this->poll_next_(now) ||
+      this->live_next_(now))
     this->last_message_received_acting_as_master = now;
 }
 
@@ -811,6 +917,7 @@ void JkRS485Sniffer::set_node_availability(uint8_t address,bool value){
     return;
   node.available = value;
   node.scan_attempts = 0;
+  node.live_misses = 0;
   this->nodes_available_number += value ? 1 : -1;
   this->nodes_available = this->nodes_available_to_string();
   ESP_LOGI(TAG, "NODES AVAILABLE CHANGED: address 0x%02X (%d->%d) [%s]", address, !value, value,
@@ -840,7 +947,8 @@ void JkRS485Sniffer::consume_rx_(size_t count) {
   this->rx_buffer_.erase(this->rx_buffer_.begin(), this->rx_buffer_.begin() + count);
 }
 
-// Takes one step on rx_buffer_. The bus carries three kinds of frames:
+// Takes one step on rx_buffer_. Besides the answer to a short read, only expected right after one,
+// the bus carries three kinds of frames:
 //   short     8 bytes, CRC16 on the first 6: answer of a BMS to a write or to a poll
 //   request  11 bytes, CRC16 on the first 9: poll or write sent by the real master
 //   response 308 bytes, 55 AA EB 90 preamble and 8-bit sum: data sent by a BMS
@@ -859,6 +967,10 @@ RxResult JkRS485Sniffer::manage_rx_buffer_() {
   };
   const size_t preamble_index = find_preamble(0, size);
   const bool preamble_found = preamble_index < size;
+
+  RxResult live_result;
+  if (this->live_waiting_ && this->manage_live_answer_(preamble_index, &live_result))
+    return live_result;
 
   auto crc_ok = [raw](size_t at, size_t length) {
     return crc16_c(raw + at, length - 2) == ((uint16_t(raw[at + length - 2]) << 8) | raw[at + length - 1]);
@@ -984,6 +1096,10 @@ void JkRS485Sniffer::dump_config() {
                 (unsigned) this->cell_info_interval_, (unsigned) this->settings_interval_,
                 (unsigned) this->poll_interval_, (unsigned) this->bms_poll_gap_);
   ESP_LOGCONFIG(TAG, "  Silence after an answer: %u ms", (unsigned) this->silence_after_answer_);
+  if (this->live_interval_ > 0) {
+    ESP_LOGCONFIG(TAG, "  Short reads every %u ms: %u received, %u unanswered", (unsigned) this->live_interval_,
+                  (unsigned) this->live_received_, (unsigned) this->live_unanswered_);
+  }
   ESP_LOGCONFIG(TAG, "  RX frames OK: %u, checksum failures: %u", (unsigned) this->rx_frames_ok_,
                 (unsigned) this->rx_response_checksum_fail_);
   ESP_LOGCONFIG(TAG, "  RX resyncs: %u, truncated: %u, discarded bytes: %u", (unsigned) this->rx_preamble_drop_,

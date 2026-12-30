@@ -166,7 +166,20 @@ jk_rs485_bms:
 | `poll_interval` | `750ms` | 100 ms to 5 s | Shortest time between two requests, to any BMS |
 | `bms_poll_gap` | `2500ms` | 500 ms to 10 s | Shortest time between two requests to the same BMS |
 | `silence_after_answer` | `100ms` | 50 to 400 ms | Silence left on the bus after a complete answer. Raise it if requests stay unanswered |
+| `live_interval` | disabled | 200 ms to 10 s | Short reads between the complete answers, see below |
 | `rx_timeout` | | | No longer used. Accepted so that old configurations stay valid |
+
+#### Short reads (`live_interval`)
+
+> Experimental: tested in simulation only, not yet on a real JK connected to RS485-2.
+
+A complete answer has 308 bytes and carries much that hardly changes. With `live_interval` the ESP also asks each BMS, between the complete answers, for 24 bytes with the voltage, current, SOC and alarms, using the standard Modbus read (function 03). Nothing is written to the BMS.
+
+- It pays off with many BMSs: in the simulation, with 15 of them and the default times, a change of current is seen after 1.2 s on average instead of 17 s.
+- Cells, temperatures and settings keep their own times, and a BMS still needs its complete answers to be online.
+- A BMS that does not answer three short reads in a row, or refuses them, is left with the complete answers and asked again after 5 minutes. The log says so, and also the first time that it does answer.
+- Only as MASTER (mode 2). `poll_interval` and `bms_poll_gap` do not limit these reads, `silence_after_answer` does.
+- Home Assistant gets one update per read. Use a `throttle` filter in the sensors if they are too many for its database.
 
 `jk_rs485_bms`:
 
