@@ -53,6 +53,18 @@ int main() {
     check("after 30 s without readings, 2 s at most are counted", w.elapsed() == 2);
     w.update(0xFFFFFF00u, 95, 0); OvercurrentWatch z; z.update(0xFFFFFF00u, 95, 90); z.update(0xFFFFFF00u + 5000, 95, 90);
     check("right when the clock of the ESP overflows, and without a limit", !w.counting() && z.elapsed() == 5); }
+  g_flash.clear(); g_flash_writes = 0; measure_connections = true;
+  const auto load = [](Bench &b, int minutes) { for (int i = 0; i < minutes; i++) { for (auto &[a, x] : bms) x.ma = i % 4 < 2 ? 50000 : -30000; b.run(60000); } };
+  float before = NAN;
+  { Bench b(1, 0); load(b, 40); before = b.u[0].extra3.state; check("connection of cell 3 measured", std::fabs(before - 0.4f) < 0.06f);
+    check("only the settings saved so far", g_flash_writes == 1);
+    b.u[0].dev.on_safe_shutdown(); check("saved before a restart", g_flash_writes == 2); }
+  { Bench b(1, 0); b.run(70000); check("known again after one minute", std::fabs(b.u[0].extra3.state - before) < 0.02f && b.u[0].extra_max.state == b.u[0].extra3.state);
+    b.u[0].dev.reset_cell_extra_resistance(); check("started again after a repair", std::isnan(b.u[0].extra3.state)); }
+  { Bench b(1, 0); b.run(70000); check("and it stays so after another restart", std::isnan(b.u[0].extra3.state)); }
+  { CellExtraResistance r; CellExtraResistance::Saved bad{1, 16, NAN, {}}; const bool nan = r.restore(bad); bad.weight = 1000; bad.cells = 200; const bool cells = r.restore(bad); bad.cells = 16; bad.sum[3] = INFINITY;
+    check("damaged copies are not used", !nan && !cells && !r.restore(bad)); }
+  measure_connections = false;
   { DischargeRelief r; uint32_t t = 1000; const auto step = [&](float over, float a, float total) { t += 1000; r.add(t, over, a, 90, total); return r.get(t, 160); };
     check("discharge limit: normal until 5 s over the limit", step(0, 50, 90) == 160 && step(4, 98, 170) == 160);
     const float cut = step(5, 100, 170); check("then the BMS is brought to 85 % of its limit", std::fabs(cut - 170 * 0.765f) < 0.01f);

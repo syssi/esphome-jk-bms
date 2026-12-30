@@ -41,6 +41,7 @@ struct GPIOPin { void setup() {} void digital_write(bool) {} };
 struct Component {
   virtual ~Component() = default;
   virtual void setup() {} virtual void loop() {} virtual void dump_config() {}
+  virtual void on_safe_shutdown() {}
   virtual float get_setup_priority() const { return 0; }
   bool is_ready() const { return true; }
   void check_uart_settings(int) {}

@@ -86,6 +86,34 @@ class CellExtraResistance {
   // The voltages cannot be compared with the previous ones (BMS offline, balancer working...)
   void pause() { this->tracking_ = false; }
 
+  // Data that survives a restart: hours of measurements would be lost otherwise
+  struct Saved {
+    uint32_t version;
+    uint32_t cells;
+    float weight;
+    float sum[MAX_CELLS];
+  };
+  static constexpr uint32_t SAVED_VERSION = 1;
+  Saved save() const {
+    Saved saved{SAVED_VERSION, this->cells_, this->weight_, {}};
+    std::copy(this->sum_, this->sum_ + MAX_CELLS, saved.sum);
+    return saved;
+  }
+  bool restore(const Saved &saved) {
+    bool valid = saved.version == SAVED_VERSION && saved.cells >= 3 && saved.cells <= MAX_CELLS &&
+                 saved.weight > 0 && saved.weight <= MEMORY;
+    for (const float sum : saved.sum)
+      valid &= std::isfinite(sum);
+    if (!valid)
+      return false;
+    *this = CellExtraResistance();
+    this->cells_ = saved.cells;
+    this->weight_ = saved.weight;
+    std::copy(saved.sum, saved.sum + MAX_CELLS, this->sum_);
+    return true;
+  }
+  float weight() const { return this->weight_; }
+
  protected:
   uint8_t cells_{0};
   bool tracking_{false};

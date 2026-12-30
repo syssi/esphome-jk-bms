@@ -698,6 +698,9 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   void on_write_verified(uint16_t reg) override;
   const int32_t *get_settings() const override { return this->settings_steady_ok_ ? this->settings_steady_ : nullptr; }
 
+  void on_safe_shutdown() override;
+  // Starts the measurement of the connections again, after repairing one of them
+  void reset_cell_extra_resistance();
   // The present settings are right: save them as the copy to compare with
   void accept_settings();
   // Seconds that the discharge has been over the limit of the BMS, 0 when it is not
@@ -746,6 +749,11 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   CellInfo cells_[32];
   CellExtraResistance cell_extra_resistance_;
   uint32_t cell_extra_resistance_published_{0};
+  uint32_t cell_extra_resistance_saved_{0};      // when
+  float cell_extra_resistance_saved_weight_{0};  // and what, not to write the same again
+  ESPPreferenceObject cell_extra_resistance_pref_;
+  bool measures_connections_() const;
+  void save_cell_extra_resistance_();
   sensor::Sensor *cell_extra_resistance_sensors_[32]{};
   sensor::Sensor *cell_extra_resistance_max_sensor_{nullptr};
   sensor::Sensor *cell_extra_resistance_max_cell_number_sensor_{nullptr};

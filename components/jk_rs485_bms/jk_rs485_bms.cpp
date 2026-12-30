@@ -143,6 +143,9 @@ void JkRS485Bms::set_cell_request_float_voltage_time_number(JkRS485BmsNumber *ce
 static const char *const TAG = "jk_rs485_bms";
 
 // Limits of a readable cell info frame, far beyond any real pack (32 cells)
+// The flash wears out with the writes: four a day are nothing for it
+static const uint32_t CELL_EXTRA_RESISTANCE_SAVE_MS = 6 * 3600 * 1000;
+
 static const float MAX_PLAUSIBLE_BATTERY_VOLTAGE = 200.0f;
 static const float MAX_PLAUSIBLE_CURRENT = 2000.0f;
 static const float MAX_PLAUSIBLE_CELL_VOLTAGE = 6.0f;
@@ -462,10 +465,46 @@ void JkRS485Bms::update_cell_extra_resistance_(const std::vector<uint8_t> &data,
   } else {
     this->cell_extra_resistance_.update(now, voltages, cells, int32_to_float(&data[126 + offset]) / 1000.0f);
   }
+  if (now - this->cell_extra_resistance_saved_ >= CELL_EXTRA_RESISTANCE_SAVE_MS)
+    this->save_cell_extra_resistance_();
   if (this->cell_extra_resistance_.ready() && now - this->cell_extra_resistance_published_ >= 60000) {
     this->cell_extra_resistance_published_ = now;
     this->publish_cell_extra_resistance_(true);
   }
+}
+
+bool JkRS485Bms::measures_connections_() const {
+  return this->cell_extra_resistance_max_sensor_ != nullptr ||
+         this->cell_extra_resistance_max_cell_number_sensor_ != nullptr ||
+         std::any_of(std::begin(this->cell_extra_resistance_sensors_), std::end(this->cell_extra_resistance_sensors_),
+                     [](const sensor::Sensor *sensor) { return sensor != nullptr; });
+}
+
+void JkRS485Bms::save_cell_extra_resistance_() {
+  this->cell_extra_resistance_saved_ = millis();
+  const float weight = this->cell_extra_resistance_.weight();
+  if (!this->measures_connections_() || weight <= 0)
+    return;
+  // At its maximum the weight does not change any more, but the results do
+  if (weight == this->cell_extra_resistance_saved_weight_ && weight < CellExtraResistance::MEMORY)
+    return;
+  this->cell_extra_resistance_saved_weight_ = weight;
+  const CellExtraResistance::Saved saved = this->cell_extra_resistance_.save();
+  this->cell_extra_resistance_pref_.save(&saved);
+}
+
+// Before an update or a restart asked for. After a power cut, the last periodic copy is used.
+void JkRS485Bms::on_safe_shutdown() { this->save_cell_extra_resistance_(); }
+
+void JkRS485Bms::reset_cell_extra_resistance() {
+  this->cell_extra_resistance_ = CellExtraResistance();
+  this->cell_extra_resistance_saved_weight_ = 0;
+  if (this->measures_connections_()) {
+    const CellExtraResistance::Saved empty{};
+    this->cell_extra_resistance_pref_.save(&empty);
+  }
+  this->publish_cell_extra_resistance_(false);
+  ESP_LOGI(TAG, "BMS address %02X: measurement of the connections started again", this->address_);
 }
 
 void JkRS485Bms::publish_cell_extra_resistance_(bool available) {
@@ -1595,6 +1634,15 @@ void JkRS485Bms::setup() {
   this->publish_state_(this->status_online_binary_sensor_, false);
   this->publish_state_(this->errors_text_sensor_, "Offline");
   this->publish_state_(this->errors_bitmask_hex_text_sensor_, "Offline");
+  if (this->measures_connections_()) {
+    this->cell_extra_resistance_pref_ =
+        global_preferences->make_preference<CellExtraResistance::Saved>(0x4A4B5200UL + this->address_, true);
+    CellExtraResistance::Saved saved{};
+    if (this->cell_extra_resistance_pref_.load(&saved) && this->cell_extra_resistance_.restore(saved)) {
+      this->cell_extra_resistance_saved_weight_ = saved.weight;
+      ESP_LOGI(TAG, "BMS address %02X: measurement of the connections restored", this->address_);
+    }
+  }
   if (this->settings_changed_text_sensor_ != nullptr) {
     this->settings_pref_ = global_preferences->make_preference<SavedSettings>(0x4A4B5300UL + this->address_, true);
     if (!this->settings_pref_.load(&this->settings_saved_))

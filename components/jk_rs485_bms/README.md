@@ -228,6 +228,10 @@ button:
 
 They say `OK`, or for example `max discharging current 75 A (was 90 A)`. The copy is saved the first time that the settings are read. A change made from the ESP or Home Assistant updates it once verified, so only the ones made elsewhere (JK app, another master, an update of the BMS) are reported. A value has to be read twice in a row. `accept_settings()` saves the present ones as good. The charge and float times (RCV and RFV time) are not watched.
 
+### The measurement of the connections survives a restart
+
+`cell_extra_resistance_*` needs hours of changing current. It is saved in the ESP every 6 hours and before an update or a restart asked for, and it goes on from there. After repairing a connection, start again with `id(bms0).reset_cell_extra_resistance();` in a button.
+
 ### Settings that are refused
 
 Some settings only make sense in one order. In the wrong one the BMS can cut off without a warning. A change like that is not sent, the entity keeps its value, and the reason is in the log and in `get_last_failed_write()`:

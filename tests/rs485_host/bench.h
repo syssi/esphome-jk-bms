@@ -20,7 +20,7 @@ static std::map<int, Fake> bms;
 static std::deque<std::pair<uint32_t, uint8_t>> in_flight;
 static int collisions, live_polls, bad_requests, failures;
 static uint32_t last_end, shortest_pause;
-static bool echo;
+static bool echo, measure_connections;
 
 static Bytes with_crc(Bytes b) {
   uint16_t c = 0xFFFF;
@@ -65,7 +65,9 @@ void bus_tx(const Bytes &f) {
   Bytes r(300, 0); r[0] = 0x55; r[1] = 0xAA; r[2] = 0xEB; r[3] = 0x90; r[4] = type; r[300 - 1] = 0;
   if (type == 1) { b.settings[27] = 16; for (int i = 0; i < 70; i++) le32(r, 6 + 4 * i, b.settings[i]); r[270] = a; }
   if (type == 2) {
-    for (int c = 0; c < 16; c++) { r[6 + 2 * c] = 0x1C; r[7 + 2 * c] = 0x0D; }
+    for (int c = 0; c < 16; c++) {  // cell 3: 0.4 mOhm more than the others
+      const int cell = 3300 + b.ma / 5000 + (c == 2 ? b.ma * 4 / 10000 : 0); r[6 + 2 * c] = cell; r[7 + 2 * c] = cell >> 8;
+    }
     le32(r, 150, b.mv); le32(r, 158, b.ma); le32(r, 166, b.alarms); r[173] = b.soc;
   }
   uint8_t s = 0; for (int i = 0; i < 299; i++) s += r[i];
@@ -76,7 +78,7 @@ void bus_tx(const Bytes &f) {
 static void check(const char *what, bool ok) { printf("%s  %s\n", ok ? "PASS" : "FAIL", what); failures += !ok; }
 
 struct TestBms : JkRS485Bms { int32_t last_read(int i) const { return this->settings_last_[i]; } };
-struct Unit { TestBms dev{}; binary_sensor::BinarySensor online, ovp, high; sensor::Sensor v, i, p, charge, discharge, soc, active; text_sensor::TextSensor hex, changed, different; sensor::Sensor left; binary_sensor::BinarySensor warning; };
+struct Unit { TestBms dev{}; binary_sensor::BinarySensor online, ovp, high; sensor::Sensor v, i, p, charge, discharge, soc, active; text_sensor::TextSensor hex, changed, different; sensor::Sensor left, extra3, extra_max; binary_sensor::BinarySensor warning; };
 struct Bench {
   jk_rs485_sniffer::JkRS485Sniffer hub{}; std::deque<Unit> u; uint32_t tick{0};
   Bench(int n, uint32_t live, void (*prepare)(int, Fake &) = nullptr) {
@@ -92,7 +94,8 @@ struct Bench {
       d.set_alarm_plcmoduleanomaly_binary_sensor(&x.high); d.set_battery_total_alarms_active_sensor(&x.active);
       d.set_errors_bitmask_hex_text_sensor(&x.hex);
       d.set_overcurrent_time_left_sensor(&x.left); d.set_overcurrent_warning_binary_sensor(&x.warning);
-      d.set_settings_changed_text_sensor(&x.changed); if (k > 1) d.set_settings_different_text_sensor(&x.different);
+      d.set_settings_changed_text_sensor(&x.changed);
+      if (measure_connections) { d.set_cell_extra_resistance_sensor(2, &x.extra3); d.set_cell_extra_resistance_max_sensor(&x.extra_max); } if (k > 1) d.set_settings_different_text_sensor(&x.different);
       auto *set = bms[k].settings; set[11] = set[14] = 90000; set[12] = set[15] = 30; set[31] = 300000 + k; set[69] = 0x0240;
       if (prepare) prepare(k, bms[k]);
       d.setup();
