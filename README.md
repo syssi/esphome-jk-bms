@@ -13,6 +13,7 @@ ESPHome components to monitor Jikong Battery Management Systems (JK-BMS) via UAR
 
 **NEW:** monitor your new JK-PBx BMSs via internal RS485 network using 1 only ESP. [Click here](https://github.com/txubelaxu/esphome-jk-bms/blob/main/components/jk_rs485_bms/README.md) for more info. Home Assistant dashboards inside as well.
 
+**Last Change:** current, voltage, SOC and alarms every 0.4 s with short Modbus reads, countdown to the overcurrent cut-off, and a warning when a setting changes outside of the ESP. [Short reads](components/jk_rs485_bms/README.md#short-reads-live_interval), [countdown](components/jk_rs485_bms/README.md#countdown-to-the-overcurrent-cut-off), [settings](components/jk_rs485_bms/README.md#watch-of-the-settings)
 **Last Change:** settings in a wrong order are refused, and the battery capacity is read only unless you allow it. [Details](components/jk_rs485_bms/README.md#settings-that-are-refused)
 **Last Change:** faster readings (about once per second with a few BMSs), configurable polling times, every change of a setting is verified, and counters to check the bus. [See the options](components/jk_rs485_bms/README.md#options)
 **Last Change:** Added RCV Time and RFV Time as Read & Write
