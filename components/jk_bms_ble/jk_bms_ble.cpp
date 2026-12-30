@@ -1,4 +1,5 @@
 #include "jk_bms_ble.h"
+#include "jk_alarms.h"
 #include "esphome/core/log.h"
 
 #ifdef USE_ESP32
@@ -570,9 +571,12 @@ void JkBmsBle::decode_jk02_cell_info_(const std::vector<uint8_t> &data) {
         // UnusedBit30
         // UnusedBit31
   if (frame_version == FRAME_VERSION_JK02_32S) {
+    // The number keeps its order and its 16 bits, existing automations use it. The text has all of them.
     uint16_t raw_errors_bitmask = (uint16_t(data[134 + offset]) << 8) | (uint16_t(data[134 + 1 + offset]) << 0);
     this->publish_state_(this->errors_bitmask_sensor_, (float) raw_errors_bitmask);
-    this->publish_state_(this->errors_text_sensor_, this->error_bits_to_string_(raw_errors_bitmask));
+    const uint32_t alarms = uint32_t(data[134 + offset]) | (uint32_t(data[135 + offset]) << 8) |
+                            (uint32_t(data[136 + offset]) << 16) | (uint32_t(data[137 + offset]) << 24);
+    this->publish_state_(this->errors_text_sensor_, jk_alarms::alarms_to_string(alarms));
 
 
 

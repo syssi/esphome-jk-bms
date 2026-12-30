@@ -284,6 +284,13 @@ void JkRS485Sniffer::report_broadcast_misses_(uint8_t origin, uint8_t third_elem
   }
 }
 
+const int32_t *JkRS485Sniffer::get_settings_of_first(const JkRS485SnifferDevice *asking, uint8_t *address) const {
+  if (this->devices_.empty() || this->devices_.front() == asking)
+    return nullptr;
+  *address = this->devices_.front()->get_address();
+  return this->devices_.front()->get_settings();
+}
+
 void JkRS485Sniffer::write_failed(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address,
                                   const char *reason) {
   char text[140];
@@ -426,6 +433,10 @@ void JkRS485Sniffer::verify_writes_(uint8_t address, uint8_t frame_type, const s
     }
     if (same) {
       this->writes_verified_++;
+      for (auto *device : this->devices_) {
+        if (device->get_address() == address)
+          device->on_write_verified(reg);
+      }
       ESP_LOGI(TAG, "Write to address 0x%02X register 0x%04X verified", address, reg);
     } else if (it->attempts < WRITE_MAX_ATTEMPTS) {
       this->writes_retried_++;

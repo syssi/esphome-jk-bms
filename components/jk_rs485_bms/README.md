@@ -188,6 +188,46 @@ A complete answer has 308 bytes and carries much that hardly changes. With `live
 | `offline_timeout` | from `update_interval`, 30 s or more | 10 to 120 s | Time without valid data until the BMS counts as offline and its values become unknown |
 | `check_settings` | `true` | | Refuse the settings in a wrong order, see below |
 
+### Countdown to the overcurrent cut-off
+
+A JK cuts off when the current stays over its limit for its delay (90 A for 30 s, for example). Both are read from the BMS:
+
+```yaml
+sensor:
+  - platform: jk_rs485_bms
+    jk_rs485_bms_id: bms0
+    overcurrent_time_left:     # seconds left, the whole delay while the current is right
+      name: overcurrent time left
+
+binary_sensor:
+  - platform: jk_rs485_bms
+    jk_rs485_bms_id: bms0
+    overcurrent_warning:       # on once a third of the delay has passed
+      name: overcurrent warning
+```
+
+It is an estimate, because JK does not document how it counts. It is on the safe side: a dip shorter than 2 s does not restart the count. The faster the current is read the better, see `live_interval`. In lambdas, `id(bms0).get_discharge_overcurrent_time()` gives the seconds over the limit and `id(bms0).get_discharge_limit()` the limit in A, to reduce the discharge in time. The class `DischargeRelief` of `overcurrent_watch.h` calculates the limit for the whole bank.
+
+### Watch of the settings
+
+```yaml
+text_sensor:
+  - platform: jk_rs485_bms
+    jk_rs485_bms_id: bms1
+    settings_changed:          # against the copy saved in the ESP
+      name: settings changed
+    settings_different:        # against the first BMS configured, except the capacity
+      name: settings different
+
+button:
+  - platform: template
+    name: accept the settings
+    on_press:
+      - lambda: id(bms1).accept_settings();
+```
+
+They say `OK`, or for example `max discharging current 75 A (was 90 A)`. The copy is saved the first time that the settings are read. A change made from the ESP or Home Assistant updates it once verified, so only the ones made elsewhere (JK app, another master, an update of the BMS) are reported. A value has to be read twice in a row. `accept_settings()` saves the present ones as good. The charge and float times (RCV and RFV time) are not watched.
+
 ### Settings that are refused
 
 Some settings only make sense in one order. In the wrong one the BMS can cut off without a warning. A change like that is not sent, the entity keeps its value, and the reason is in the log and in `get_last_failed_write()`:

@@ -128,6 +128,9 @@ class JkRS485Sniffer : public uart::UARTDevice, public output::TalkPin, public C
   // Counts and logs a write that did not reach the BMS
   void write_failed(uint8_t address, uint8_t third_element_of_frame, uint16_t register_address, const char *reason);
 
+  // Settings of the first BMS configured, nullptr if it is the one that asks
+  const int32_t *get_settings_of_first(const JkRS485SnifferDevice *asking, uint8_t *address) const;
+
   uint32_t get_writes_verified() const { return this->writes_verified_; }
   uint32_t get_writes_retried() const { return this->writes_retried_; }
   uint32_t get_writes_failed() const { return this->writes_failed_; }
@@ -281,6 +284,10 @@ class JkRS485SnifferDevice {
   // Short read: the LIVE_BLOCK_SIZE bytes from register LIVE_BLOCK_ADDRESS, big endian
   virtual void on_live_data(const uint8_t *data) {}
   virtual uint8_t get_address() const { return 0xFF; }
+  // A write to this register is confirmed by the settings that the BMS reports
+  virtual void on_write_verified(uint16_t reg) {}
+  // Settings to compare with those of the other BMSs, nullptr when not known
+  virtual const int32_t *get_settings() const { return nullptr; }
   // Change broadcast from another BMS to a register shared by several settings: only the bits
   // in mask change, the rest keep the values of this BMS.
   virtual void on_broadcast_uint16(uint8_t third_element_of_frame, uint16_t register_address, uint16_t value,

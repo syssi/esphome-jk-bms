@@ -45,7 +45,10 @@ ICON_ALARM = "mdi:alarm-light"
 ICON_TEMP_ALARM = "mdi:thermometer-alert"
 
 
+CONF_OVERCURRENT_WARNING = "overcurrent_warning"
+
 BINARY_SENSORS = [
+    CONF_OVERCURRENT_WARNING,
     CONF_STATUS_PRECHARGING,    
     CONF_STATUS_CHARGING,
     CONF_STATUS_DISCHARGING,
@@ -195,6 +198,9 @@ CONFIG_SCHEMA = JK_RS485_BMS_COMPONENT_SCHEMA.extend(
         ),
         cv.Optional(CONF_ALARM_BATTEMPSENSOR5ABSENT): binary_sensor.binary_sensor_schema(
             icon=ICON_TEMP_ALARM
+        ),
+        cv.Optional(CONF_OVERCURRENT_WARNING): binary_sensor.binary_sensor_schema(
+            icon="mdi:timer-alert", device_class="problem"
         ),
         cv.Optional(CONF_STATUS_ONLINE): binary_sensor.binary_sensor_schema(
             device_class=DEVICE_CLASS_CONNECTIVITY,

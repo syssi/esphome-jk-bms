@@ -35,6 +35,8 @@ sensor:
     jk_rs485_bms_id: bms1
     battery_voltage:
       name: battery voltage
+    overcurrent_time_left:
+      name: overcurrent time left
     cell_extra_resistance_01:
       name: cell extra resistance 01
     cell_extra_resistance_max:
@@ -57,7 +59,17 @@ switch:
 text_sensor:
   - platform: jk_rs485_bms
     jk_rs485_bms_id: bms1
+    settings_changed:
+      name: settings changed
+    settings_different:
+      name: settings different
     errors:
       name: errors
     errors_bitmask_hex:
       name: errors bitmask hex
+
+binary_sensor:
+  - platform: jk_rs485_bms
+    jk_rs485_bms_id: bms1
+    overcurrent_warning:
+      name: overcurrent warning

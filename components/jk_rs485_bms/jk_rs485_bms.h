@@ -7,7 +7,10 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "../jk_rs485_sniffer/jk_rs485_sniffer.h"
 //#include "esphome/core/component.h"
+#include "esphome/core/preferences.h"
 #include "cell_extra_resistance.h"
+#include "overcurrent_watch.h"
+#include "settings_watch.h"
 
 namespace esphome {
 
@@ -692,6 +695,23 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
 
   void on_jk_rs485_sniffer_data(const uint8_t &origin_address, const uint8_t &frame_type, const std::vector<uint8_t> &data,const std::string &nodes_available) override;
   void on_live_data(const uint8_t *data) override;
+  void on_write_verified(uint16_t reg) override;
+  const int32_t *get_settings() const override { return this->settings_steady_ok_ ? this->settings_steady_ : nullptr; }
+
+  // The present settings are right: save them as the copy to compare with
+  void accept_settings();
+  // Seconds that the discharge has been over the limit of the BMS, 0 when it is not
+  float get_discharge_overcurrent_time() const { return this->discharge_overcurrent_.elapsed(); }
+  // A, as set in the BMS. 0: not read yet
+  float get_discharge_limit() const { return this->settings_ok_ ? this->settings_raw_[14] / 1000.0f : 0.0f; }
+  void set_overcurrent_time_left_sensor(sensor::Sensor *sensor) { this->overcurrent_time_left_sensor_ = sensor; }
+  void set_overcurrent_warning_binary_sensor(binary_sensor::BinarySensor *sensor) {
+    this->overcurrent_warning_binary_sensor_ = sensor;
+  }
+  void set_settings_changed_text_sensor(text_sensor::TextSensor *sensor) { this->settings_changed_text_sensor_ = sensor; }
+  void set_settings_different_text_sensor(text_sensor::TextSensor *sensor) {
+    this->settings_different_text_sensor_ = sensor;
+  }
 
   void update() override;
 
@@ -769,6 +789,33 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   void publish_alarm_state_(binary_sensor::BinarySensor *binary_sensor, const bool &state);  
   void publish_electrical_values_(float voltage, float current);
   void publish_alarms_(uint32_t bitmask);
+
+  void watch_overcurrent_(float current);
+  OvercurrentWatch charge_overcurrent_;
+  OvercurrentWatch discharge_overcurrent_;
+  float overcurrent_left_{NAN};  // last published
+  bool overcurrent_warning_{false};
+  bool overcurrent_published_{false};
+  sensor::Sensor *overcurrent_time_left_sensor_{nullptr};
+  binary_sensor::BinarySensor *overcurrent_warning_binary_sensor_{nullptr};
+
+  static constexpr uint32_t SETTINGS_VERSION = 1;
+  struct SavedSettings {
+    uint32_t version;
+    int32_t value[WATCHED_SETTINGS];
+  };
+  void watch_settings_();
+  void publish_if_new_(text_sensor::TextSensor *sensor, std::string *last, const std::string &state);
+  ESPPreferenceObject settings_pref_;
+  SavedSettings settings_saved_{};
+  int32_t settings_last_[WATCHED_SETTINGS]{};    // of the last frame
+  int32_t settings_steady_[WATCHED_SETTINGS]{};  // read twice in a row
+  bool settings_accepted_[WATCHED_SETTINGS]{};   // changed from here, to be copied
+  bool settings_read_once_{false};
+  bool settings_steady_ok_{false};
+  std::string settings_changed_, settings_different_;  // last published
+  text_sensor::TextSensor *settings_changed_text_sensor_{nullptr};
+  text_sensor::TextSensor *settings_different_text_sensor_{nullptr};
   void publish_device_unavailable_();
   void reset_status_online_tracker_();
   void track_status_online_();
@@ -784,7 +831,6 @@ class JkRS485Bms : public PollingComponent, public jk_rs485_sniffer::JkRS485Snif
   void decode_jk04_cell_info_(const std::vector<uint8_t> &data);
   void decode_device_info_(const std::vector<uint8_t> &data);
 
-  std::string error_bits_to_string_(uint32_t bitmask);
   std::string mode_bits_to_string_(uint16_t bitmask);
 
   float get_temperature_(const uint16_t value) {

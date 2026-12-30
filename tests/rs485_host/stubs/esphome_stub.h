@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,16 @@ struct PollingComponent : Component {
   virtual void update() = 0;
   uint32_t get_update_interval() const { return 3000; }
 };
+// Flash of the ESP: survives in g_flash as long as the test wants
+inline std::map<uint32_t, std::vector<uint8_t>> g_flash;
+inline int g_flash_writes = 0;
+struct ESPPreferenceObject {
+  uint32_t key{0};
+  template<typename T> bool save(const T *v) { auto *b = (const uint8_t *) v; g_flash[key] = {b, b + sizeof(T)}; g_flash_writes++; return true; }
+  template<typename T> bool load(T *v) { if (!g_flash.count(key)) return false; memcpy(v, g_flash[key].data(), sizeof(T)); return true; }
+};
+struct Preferences { template<typename T> ESPPreferenceObject make_preference(uint32_t key, bool) { return {key}; } };
+inline Preferences g_preferences, *global_preferences = &g_preferences;
 struct Entity { std::string get_name() const { return "x"; } };
 namespace uart {
 struct UARTDevice {

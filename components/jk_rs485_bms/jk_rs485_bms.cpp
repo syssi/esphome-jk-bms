@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <string>
 #include "jk_rs485_bms.h"
+#include "jk_alarms.h"
 
 namespace esphome {
 namespace jk_rs485_bms {
@@ -154,40 +155,6 @@ static const uint8_t FUNCTION_WRITE_REGISTER = 0x02;
 static const uint8_t FRAME_VERSION_JK04 = 0x01;
 static const uint8_t FRAME_VERSION_JK02_24S = 0x02;
 static const uint8_t FRAME_VERSION_JK02_32S = 0x03;
-
-static const uint8_t ERRORS_SIZE = 29;
-static const char *const ERRORS[ERRORS_SIZE] = {
-    "Wire resistance",                   // Bit 0
-    "MOS OTP",                           // Bit 1
-    "Cell quantity",                     // Bit 2
-    "Current sensor error",              // Bit 3
-    "Cell OVP",                          // Bit 4
-    "Battery OVP",                       // Bit 5
-    "Charge OCP",                        // Bit 6
-    "Charge SCP",                        // Bit 7
-    "Charge OTP",                        // Bit 8
-    "Charge UTP",                        // Bit 9
-    "CPU aux comm error",                // Bit 10
-    "Cell UVP",                          // Bit 11
-    "Battery UVP",                       // Bit 12
-    "Discharge OCP",                     // Bit 13
-    "Discharge SCP",                     // Bit 14
-    "Discharge OTP",                     // Bit 15
-    "Charge MOS",                        // Bit 16
-    "Discharge MOS",                     // Bit 17
-    "GPS disconneted",                   // Bit 18
-    "Modify PWD. in time",               // Bit 19
-    "Discharge On Failed",               // Bit 20
-    "Battery Over Temp Alarm",           // Bit 21
-    "Temperature sensor anomaly",        // Bit 22
-    "PLCModule anomaly",                 // Bit 23
-    // Bits 24-28: names from the 32-bit table of jk_bms_ble (syssi), same frame
-    "SCP release failed",                // Bit 24
-    "Discharge OCP II",                  // Bit 25
-    "Discharge OCP III",                 // Bit 26
-    "Discharge UTP",                     // Bit 27
-    "GPS remote lock",                   // Bit 28
-};
 
 static const uint8_t OPERATION_MODES_SIZE = 4;
 static const char *const OPERATION_MODES[OPERATION_MODES_SIZE] = {
@@ -523,6 +490,7 @@ void JkRS485Bms::publish_electrical_values_(float voltage, float current) {
   // The power reported by the BMS is unsigned
   const float power = voltage * current;
   this->publish_state_(this->battery_power_sensor_, power);
+  this->watch_overcurrent_(current);
   this->publish_state_(this->battery_power_charging_sensor_, std::max(0.0f, power));               // 500W vs 0W -> 500W
   this->publish_state_(this->battery_power_discharging_sensor_, std::abs(std::min(0.0f, power)));  // -500W vs 0W -> 500W
 }
@@ -562,7 +530,7 @@ void JkRS485Bms::publish_alarms_(uint32_t bitmask) {
   // A float holds 24 bits exactly: with bits 24-31 set, use errors_bitmask() for the exact value
   this->errors_bitmask_ = bitmask;
   // Alarms 24 to 28 have no binary sensor of their own, but they are alarms too
-  for (uint8_t bit = 24; bit < ERRORS_SIZE; bit++) {
+  for (uint8_t bit = 24; bit < jk_alarms::ERRORS_SIZE; bit++) {
     this->battery_total_alarms_count_++;
     this->battery_total_alarms_active_ += (bitmask >> bit) & 1;
   }
@@ -571,9 +539,127 @@ void JkRS485Bms::publish_alarms_(uint32_t bitmask) {
   char errors_bitmask_hex[11];  // "0x", 8 digits and the end
   snprintf(errors_bitmask_hex, sizeof(errors_bitmask_hex), "0x%08X", (unsigned) bitmask);
   this->publish_state_(this->errors_bitmask_hex_text_sensor_, errors_bitmask_hex);
-  this->publish_state_(this->errors_text_sensor_, this->error_bits_to_string_(bitmask));
+  this->publish_state_(this->errors_text_sensor_, jk_alarms::alarms_to_string(bitmask));
   this->publish_state_(this->battery_total_alarms_count_sensor_, (float) this->battery_total_alarms_count_);
   this->publish_state_(this->battery_total_alarms_active_sensor_, (float) this->battery_total_alarms_active_);
+}
+
+// Time left until the BMS cuts off for overcurrent. Called with every reading of the current.
+void JkRS485Bms::watch_overcurrent_(float current) {
+  if (!this->settings_ok_)
+    return;
+  const uint32_t now = millis();
+  // Limits and delays as set in the BMS: 0x102C, 0x1030 (charge), 0x1038 and 0x103C (discharge)
+  const float charge_delay = this->settings_raw_[12], discharge_delay = this->settings_raw_[15];
+  this->charge_overcurrent_.update(now, std::max(0.0f, current), this->settings_raw_[11] / 1000.0f);
+  this->discharge_overcurrent_.update(now, std::min(0.0f, current), this->settings_raw_[14] / 1000.0f);
+  const float charge_left = std::max(0.0f, charge_delay - this->charge_overcurrent_.elapsed());
+  const float discharge_left = std::max(0.0f, discharge_delay - this->discharge_overcurrent_.elapsed());
+  const bool charging = this->charge_overcurrent_.counting();
+  const float left = std::floor(charging ? charge_left : discharge_left);
+  const float delay = charging ? charge_delay : discharge_delay;
+  const bool counting = charging || this->discharge_overcurrent_.counting();
+  if (left != this->overcurrent_left_) {
+    this->overcurrent_left_ = left;
+    this->publish_state_(this->overcurrent_time_left_sensor_, left);
+  }
+  // A start-up peak of a few seconds is not worth a warning
+  const bool warning = counting && left <= delay * 2 / 3;
+  if (warning != this->overcurrent_warning_ || !this->overcurrent_published_) {
+    if (warning) {
+      ESP_LOGW(TAG, "BMS address %02X: %.1f A, over its limit. It will cut off in about %.0f s", this->address_, current,
+               left);
+    }
+    this->overcurrent_published_ = true;
+    this->overcurrent_warning_ = warning;
+    if (this->overcurrent_warning_binary_sensor_ != nullptr)
+      this->overcurrent_warning_binary_sensor_->publish_state(warning);
+  }
+}
+
+void JkRS485Bms::on_write_verified(uint16_t reg) {
+  if (reg >= 0x1000 && reg <= 0x1084) {
+    this->settings_accepted_[(reg - 0x1000) / 4] = true;
+  } else if (reg == 0x1114) {
+    this->settings_accepted_[SETTING_SWITCHES] = true;
+  }
+}
+
+// Compares the settings just read with the saved copy and with the first BMS. A change made from
+// here is not a surprise and updates the copy, so only those made elsewhere are reported.
+void JkRS485Bms::watch_settings_() {
+  if (this->settings_changed_text_sensor_ == nullptr && this->settings_different_text_sensor_ == nullptr)
+    return;
+  bool steady = true;
+  for (uint8_t i = 0; i < WATCHED_SETTINGS; i++) {
+    const int32_t value = i == SETTING_SWITCHES ? this->switches_register_raw_ & SWITCHES_MASK : this->settings_raw_[i];
+    // A damaged frame can pass the 8-bit sum: a value counts once it is read twice in a row
+    if (value == this->settings_last_[i]) {
+      this->settings_steady_[i] = value;
+    } else {
+      steady = false;
+    }
+    this->settings_last_[i] = value;
+  }
+  if (!this->settings_steady_ok_) {
+    if (!steady || !this->settings_read_once_) {
+      this->settings_read_once_ = true;
+      return;
+    }
+    this->settings_steady_ok_ = true;
+  }
+
+  if (this->settings_changed_text_sensor_ != nullptr) {
+    const bool first_time = this->settings_saved_.version != SETTINGS_VERSION;
+    bool save = first_time;
+    std::string changed;
+    for (uint8_t i = 0; i < WATCHED_SETTINGS; i++) {
+      const bool confirmed = this->settings_last_[i] == this->settings_steady_[i];
+      if (first_time || (this->settings_accepted_[i] && confirmed)) {
+        save |= this->settings_saved_.value[i] != this->settings_steady_[i];
+        this->settings_saved_.value[i] = this->settings_steady_[i];
+        this->settings_accepted_[i] = false;
+      }
+      if (!this->settings_accepted_[i])
+        append_difference(changed, i, this->settings_steady_[i], this->settings_saved_.value[i], "was");
+    }
+    if (save) {
+      this->settings_saved_.version = SETTINGS_VERSION;
+      this->settings_pref_.save(&this->settings_saved_);
+      ESP_LOGI(TAG, "BMS address %02X: copy of its settings saved", this->address_);
+    }
+    this->publish_if_new_(this->settings_changed_text_sensor_, &this->settings_changed_, limited_state(changed));
+  }
+
+  if (this->settings_different_text_sensor_ != nullptr) {
+    uint8_t other_address = 0;
+    const int32_t *other = this->parent_->get_settings_of_first(this, &other_address);
+    if (other == nullptr)
+      return;  // the first BMS itself, or not read yet
+    char label[16];
+    snprintf(label, sizeof(label), "BMS %u:", (unsigned) other_address);
+    std::string different;
+    for (uint8_t i = 0; i < WATCHED_SETTINGS; i++) {
+      if (i != SETTING_CAPACITY)  // each battery has its own
+        append_difference(different, i, this->settings_steady_[i], other[i], label);
+    }
+    this->publish_if_new_(this->settings_different_text_sensor_, &this->settings_different_, limited_state(different));
+  }
+}
+
+void JkRS485Bms::publish_if_new_(text_sensor::TextSensor *sensor, std::string *last, const std::string &state) {
+  if (state == *last)
+    return;
+  if (state != "OK") {
+    ESP_LOGW(TAG, "BMS address %02X, settings: %s", this->address_, state.c_str());
+  }
+  *last = state;
+  this->publish_state_(sensor, state);
+}
+
+void JkRS485Bms::accept_settings() {
+  for (bool &accepted : this->settings_accepted_)
+    accepted = true;
 }
 
 // Answer to a short read (see LIVE_BLOCK_ADDRESS). It only refreshes a BMS that is online thanks to
@@ -1422,6 +1508,7 @@ void JkRS485Bms::decode_jk02_settings_(const std::vector<uint8_t> &data) {
   bool value_tmp;
 
   this->switches_register_raw_ = (uint16_t) data[282] | ((uint16_t) data[283] << 8);
+  this->watch_settings_();
 
   value_tmp=this->check_bit_of_byte_(data[282], 0); 
   ESP_LOGV(TAG, "[0x%02X]* heating_switch_                      is bit 0 of 0x%02X is %02X address %p",this->address_,data[282],value_tmp,(void *) this->heating_switch_);    
@@ -1508,6 +1595,11 @@ void JkRS485Bms::setup() {
   this->publish_state_(this->status_online_binary_sensor_, false);
   this->publish_state_(this->errors_text_sensor_, "Offline");
   this->publish_state_(this->errors_bitmask_hex_text_sensor_, "Offline");
+  if (this->settings_changed_text_sensor_ != nullptr) {
+    this->settings_pref_ = global_preferences->make_preference<SavedSettings>(0x4A4B5300UL + this->address_, true);
+    if (!this->settings_pref_.load(&this->settings_saved_))
+      this->settings_saved_.version = 0;
+  }
 }
 
 void JkRS485Bms::update() { this->track_status_online_(); }
@@ -1715,6 +1807,17 @@ void JkRS485Bms::publish_device_unavailable_() {
     this->invalidate_state_(alarm_battempsensor4absent_binary_sensor_);
     this->invalidate_state_(alarm_battempsensor5absent_binary_sensor_); 
 
+  this->charge_overcurrent_.reset();
+  this->discharge_overcurrent_.reset();
+  this->overcurrent_left_ = NAN;
+  this->overcurrent_published_ = this->overcurrent_warning_ = false;
+  this->publish_state_(this->overcurrent_time_left_sensor_, NAN);
+  this->invalidate_state_(this->overcurrent_warning_binary_sensor_);
+  this->settings_changed_ = this->settings_different_ = "";
+  this->publish_state_(this->settings_changed_text_sensor_, "Offline");
+  this->publish_state_(this->settings_different_text_sensor_, "Offline");
+  // Read twice again before comparing them
+  this->settings_steady_ok_ = this->settings_read_once_ = false;
   this->settings_ok_ = false;
   this->device_info_ok_ = false;
   this->times_expected_ = false;
@@ -1953,26 +2056,6 @@ void JkRS485Bms::publish_alarm_state_(binary_sensor::BinarySensor *binary_sensor
   }
   binary_sensor->publish_state(state);
 }
-std::string JkRS485Bms::error_bits_to_string_(const uint32_t mask) {
-  bool first = true;
-  std::string errors_list = "";
-
-  if (mask) {
-    for (int i = 0; i < ERRORS_SIZE; i++) {
-      if (mask & (1 << i)) {
-        if (first) {
-          first = false;
-        } else {
-          errors_list.append(";");
-        }
-        errors_list.append(ERRORS[i]);
-      }
-    }
-  }
-
-  return errors_list;
-}
-
 std::string JkRS485Bms::mode_bits_to_string_(const uint16_t mask) {
   bool first = true;
   std::string modes_list = "";

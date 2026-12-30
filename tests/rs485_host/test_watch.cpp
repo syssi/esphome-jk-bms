@@ -1,0 +1,64 @@
+// Countdown to the overcurrent cut-off and watch of the settings.
+#include "bench.h"
+
+// A JK that cuts the discharge when it stays at 90 A or more for 30 s
+static float cut_after(Bench &b, int k, int32_t ma) {
+  const uint32_t from = g_now; bms[k].ma = ma; b.run(30000); return (g_now - from) / 1000.0f;
+}
+
+int main() {
+  { Bench b(2, 500); b.run(20000); auto &x = b.u[0]; auto &f = bms[1];
+    check("normal current: the whole delay is left, no warning", x.left.state == 30 && x.warning.has && !x.warning.state);
+    f.ma = -89900; b.run(60000); check("just below the limit: nothing", x.left.state == 30 && !x.warning.state);
+    f.ma = -98000; b.run(5000); check("peak of 5 s: counted, no warning", x.left.state >= 23 && x.left.state <= 25 && !x.warning.state);
+    f.ma = -50000; b.run(3500); check("it goes back to normal", x.left.state == 30 && x.dev.get_discharge_overcurrent_time() == 0);
+    f.ma = -95000; b.run(12000); check("12 s: warning, the other BMS without it", x.warning.state && !b.u[1].warning.state && b.u[1].left.state == 30);
+    f.ma = -80000; b.run(1000); f.ma = -95000; b.run(8000);
+    check("a dip of 1 s does not restart it", x.left.state <= 10 && x.warning.state);
+    cut_after(b, 1, -95000); check("never negative", x.left.state == 0);
+    f.ma = 0; b.run(4000); check("after the cut-off: warning removed", !x.warning.state && x.left.state == 30);
+    f.ma = 95000; b.run(12000); check("the same when charging, not counted as discharge", x.warning.state && x.left.state <= 20 && x.dev.get_discharge_overcurrent_time() == 0);
+    f.ma = -10000; b.run(4000); f.settings[14] = 60000; f.settings[15] = 10; b.run(40000); f.ma = -61000; b.run(5000);
+    check("limit and delay as set in the BMS", x.warning.state && x.left.state <= 6 && x.dev.get_discharge_limit() == 60);
+    f.alive = false; b.run(70000); check("BMS disconnected: no countdown", std::isnan(x.left.state) && !x.warning.has); }
+
+  g_flash.clear(); g_flash_writes = 0;
+  { Bench b(2, 0); b.run(60000); auto &x = b.u[0]; auto &f = bms[1];
+    check("first time: the settings are saved, both BMS the same", x.changed.state == "OK" && b.u[1].different.state == "OK" && g_flash_writes == 2);
+    f.settings[14] = 75000; b.run(40000);
+    check("changed elsewhere", x.changed.state == "max discharging current 75 A (was 90 A)");
+    check("and different from the other", b.u[1].different.state == "max discharging current 90 A (BMS 1: 75 A)");
+    f.settings[69] = 0x0040; b.run(40000);
+    check("a switch too", x.changed.state == "max discharging current 75 A (was 90 A); charging float mode off (was on)");
+    check("nothing saved meanwhile", g_flash_writes == 2); }
+  { Bench b(2, 0, [](int k, Fake &f) { if (k == 1) f.settings[14] = 75000; }); b.run(60000); auto &x = b.u[0]; auto &f = bms[1];
+    check("still known after a restart", x.changed.state == "max discharging current 75 A (was 90 A)");
+    x.dev.accept_settings(); b.run(40000); check("accepted", x.changed.state == "OK" && g_flash_writes == 3);
+    b.hub.handle_bms2sniffer_switch_or_number_uint32_event(1, 0x10, 0x38, 80000); b.run(60000);
+    check("changed from here: not reported, copy updated", f.settings[14] == 80000 && x.changed.state == "OK" && g_flash_writes == 4);
+    f.settings[14] = 75000; b.run(40000); check("changed back elsewhere: reported", x.changed.state == "max discharging current 75 A (was 80 A)");
+    f.alive = false; b.run(70000); check("BMS disconnected", x.changed.state == "Offline");
+    f.alive = true; b.run(60000); check("and reported again when it is back", x.changed.state == "max discharging current 75 A (was 80 A)");
+    for (int i = 0; i < 27; i++) f.settings[i] += 7; f.settings[4] += 9; b.run(40000);
+    check("a long list fits in Home Assistant", x.changed.state.size() <= 255 && x.changed.state.size() > 200); }
+  { g_flash.clear(); Bench b(1, 0); b.run(60000); auto &f = bms[1]; bool reported = false; int reads = 0;
+    for (int k = 0; k < 6; k++) {  // a damaged frame that passes the 8-bit sum: another value, once
+      f.settings[8] = 3450 + k;
+      while (b.u[0].dev.last_read(8) != 3450 + k) { b.run(4); reported |= b.u[0].changed.state != "OK"; }
+      f.settings[8] = 0; reads++;
+      for (int i = 0; i < 5000; i++) { b.run(4); reported |= b.u[0].changed.state != "OK"; }
+    }
+    check("a value read only once is not reported", !reported && reads == 6 && g_flash_writes >= 1); }
+  { OvercurrentWatch w; w.update(1000, 50, 90); w.update(31000, 95, 90);
+    check("after 30 s without readings, 2 s at most are counted", w.elapsed() == 2);
+    w.update(0xFFFFFF00u, 95, 0); OvercurrentWatch z; z.update(0xFFFFFF00u, 95, 90); z.update(0xFFFFFF00u + 5000, 95, 90);
+    check("right when the clock of the ESP overflows, and without a limit", !w.counting() && z.elapsed() == 5); }
+  { DischargeRelief r; uint32_t t = 1000; const auto step = [&](float over, float a, float total) { t += 1000; r.add(t, over, a, 90, total); return r.get(t, 160); };
+    check("discharge limit: normal until 5 s over the limit", step(0, 50, 90) == 160 && step(4, 98, 170) == 160);
+    const float cut = step(5, 100, 170); check("then the BMS is brought to 85 % of its limit", std::fabs(cut - 170 * 0.765f) < 0.01f);
+    bool held = true; for (int i = 0; i < 59; i++) held &= step(0, 76, 130) == cut;
+    float last = cut; bool slow = true; int n = 0; for (; last < 160 && n < 200; n++) { const float v = step(0, 70, 120); slow &= v >= last && v - last <= 1.01f; last = v; }
+    check("held for one minute and given back little by little", held && slow && n > 25 && n < 40);
+    check("missing readings change nothing", step(NAN, 100, 170) == 160 && step(9, NAN, 170) == 160 && step(9, 100, NAN) == 160); }
+  return failures;
+}

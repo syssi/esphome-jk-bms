@@ -42,6 +42,7 @@ CONF_CELL_VOLTAGE_MAX_CELL_NUMBER = "cell_voltage_max_cell_number"
 CONF_CELL_DELTA_VOLTAGE = "cell_delta_voltage"
 CONF_CELL_AVERAGE_VOLTAGE = "cell_average_voltage"
 
+CONF_OVERCURRENT_TIME_LEFT = "overcurrent_time_left"
 CONF_CELL_EXTRA_RESISTANCE_MAX = "cell_extra_resistance_max"
 CONF_CELL_EXTRA_RESISTANCE_MAX_CELL_NUMBER = "cell_extra_resistance_max_cell_number"
 CONF_CELL_RESISTANCE_MIN = "cell_resistance_min"
@@ -328,6 +329,7 @@ SENSORS = [
     CONF_CELL_VOLTAGE_MAX_CELL_NUMBER,
     CONF_CELL_DELTA_VOLTAGE,
     CONF_CELL_AVERAGE_VOLTAGE,
+    CONF_OVERCURRENT_TIME_LEFT,
     CONF_CELL_EXTRA_RESISTANCE_MAX,
     CONF_CELL_EXTRA_RESISTANCE_MAX_CELL_NUMBER,
     CONF_CELL_RESISTANCE_MIN,
@@ -473,6 +475,13 @@ CONFIG_SCHEMA = JK_RS485_BMS_COMPONENT_SCHEMA.extend(
             )
             for key in [*CELL_EXTRA_RESISTANCES, CONF_CELL_EXTRA_RESISTANCE_MAX]
         },
+        cv.Optional(CONF_OVERCURRENT_TIME_LEFT): sensor.sensor_schema(
+            unit_of_measurement="s",
+            icon="mdi:timer-alert",
+            accuracy_decimals=0,
+            device_class="duration",
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
         cv.Optional(CONF_CELL_EXTRA_RESISTANCE_MAX_CELL_NUMBER): sensor.sensor_schema(
             unit_of_measurement=UNIT_EMPTY,
             icon=ICON_CELL_RESISTANCE,

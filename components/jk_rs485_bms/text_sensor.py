@@ -12,6 +12,8 @@ CODEOWNERS = ["@syssi","@txubelaxu"]
 CONF_BATTERY_TYPE = "battery_type"
 CONF_ERRORS = "errors"
 CONF_ERRORS_BITMASK_HEX = "errors_bitmask_hex"
+CONF_SETTINGS_CHANGED = "settings_changed"
+CONF_SETTINGS_DIFFERENT = "settings_different"
 CONF_OPERATION_STATUS = "operation_status"
 CONF_DEVICE_TYPE = "device_type"
 CONF_SOFTWARE_VERSION = "software_version"
@@ -39,6 +41,8 @@ TEXT_SENSORS = [
     CONF_OPERATION_STATUS,
     CONF_ERRORS,
     CONF_ERRORS_BITMASK_HEX,
+    CONF_SETTINGS_CHANGED,
+    CONF_SETTINGS_DIFFERENT,
     CONF_BATTERY_TYPE,
     CONF_PASSWORD,
     CONF_DEVICE_TYPE,
@@ -61,6 +65,12 @@ CONFIG_SCHEMA = JK_RS485_BMS_COMPONENT_SCHEMA.extend(
         cv.Optional(CONF_OPERATION_STATUS): text_sensor.text_sensor_schema(icon=ICON_OPERATION_MODE),
         cv.Optional(CONF_ERRORS): text_sensor.text_sensor_schema(icon=ICON_ERRORS),
         cv.Optional(CONF_ERRORS_BITMASK_HEX): text_sensor.text_sensor_schema(icon=ICON_ERRORS),
+        cv.Optional(CONF_SETTINGS_CHANGED): text_sensor.text_sensor_schema(
+            icon="mdi:cog-refresh", entity_category="diagnostic"
+        ),
+        cv.Optional(CONF_SETTINGS_DIFFERENT): text_sensor.text_sensor_schema(
+            icon="mdi:not-equal-variant", entity_category="diagnostic"
+        ),
         cv.Optional(CONF_BATTERY_TYPE): text_sensor.text_sensor_schema(icon=ICON_BATTERY_TYPE),
         cv.Optional(CONF_PASSWORD): text_sensor.text_sensor_schema(icon=ICON_PASSWORD),
         cv.Optional(CONF_DEVICE_TYPE): text_sensor.text_sensor_schema(icon=ICON_EMPTY),
